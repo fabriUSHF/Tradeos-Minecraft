@@ -26,7 +26,7 @@
   function avatarColor(id) {
     let h = 0;
     for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
-    return `hsl(${h} 55% 45%)`;
+    return `hsl(${h} 6% ${26 + (h % 5) * 4}%)`;
   }
   function show(screen) {
     $('home').classList.toggle('hidden', screen !== 'home');
@@ -567,7 +567,7 @@
         ? `<div><a class="dl" download="${esc(cleanFile(myFile.name))}" href="${myFileUrl()}">⬇ Descargar mi archivo devuelto</a></div>` : '';
       $('drop-text').innerHTML = `<div class="file-card">${fileIcon(my.file.name)}<div><div class="fname">${esc(my.file.name)}</div><div class="muted">${fmtSize(my.file.size)}${locked ? (my.submitted && state.status === 'waiting' ? ' · enviado 🔒' : '') : ' · haz clic o suelta otro para cambiarlo'}</div>${ownDl}</div></div>`;
     } else {
-      $('drop-text').innerHTML = '<div class="drop-empty"><span class="big-ico">📥</span>Suelta tu archivo aquí o <u>haz clic para elegirlo</u><div class="muted">.zip, .jar, .json o cualquier otro</div></div>';
+      $('drop-text').innerHTML = '<div class="drop-empty"><span class="big-ico"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg></span>Suelta tu archivo aquí o <u>haz clic para elegirlo</u><div class="muted">.zip, .jar, .json o cualquier otro</div></div>';
     }
     $('btn-send').classList.toggle('hidden', state.status !== 'waiting' || my.submitted);
     $('btn-send').disabled = !my.file;
@@ -587,14 +587,14 @@
       const r = received[p.id];
       const dl = !isMe && r && state.status === 'traded' ? `<a class="dl" download="${esc(r.name)}" href="${r.url}">⬇ Descargar</a>` : '';
       return `<li class="person${isMe ? ' me' : ''}">
-        <div class="avatar" style="background:${avatarColor(p.id)}"></div>
+        <div class="avatar" style="background:${avatarColor(p.id)}">${esc(p.name.charAt(0))}</div>
         <div><div class="pname">${esc(p.name)}${isMe ? ' <span class="muted">(tú)</span>' : ''}${p.id === state.hostId ? ' <span class="muted">· anfitrión</span>' : ''}</div>
         <div class="pfile">${fileTxt}</div></div>
         <div class="right">${tag}${off}${dl}</div>
       </li>`;
     });
     for (let i = all.length; i < state.capacity; i++) {
-      items.push('<li class="person slot-empty"><div class="avatar" style="background:#333"></div><div class="muted">Espacio libre…</div><div></div></li>');
+      items.push('<li class="person slot-empty"><div class="avatar"></div><div class="muted">Espacio libre…</div><div></div></li>');
     }
     $('people').innerHTML = items.join('');
 
