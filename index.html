@@ -64,6 +64,7 @@
       </div>
 
       <div id="status" class="status"></div>
+      <div class="progress hidden" id="trade-progress"><div id="trade-progress-bar"></div></div>
 
       <div class="panel" id="my-panel">
         <h2>Tu archivo</h2>
@@ -74,7 +75,7 @@
         </div>
         <div class="my-actions">
           <button id="btn-send" class="btn green" disabled>Enviar</button>
-          <button id="btn-unsend" class="btn hidden">Cancelar envío</button>
+          <span class="muted small-note" id="send-note">Una vez enviado no se puede cancelar; solo se revierte con una devolución aceptada por todos.</span>
         </div>
       </div>
 
@@ -97,9 +98,9 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <footer>Tradeos Minecraft by EventsMC · Los archivos se guardan solo de forma temporal en el servidor.</footer>
+  <footer>Tradeos Minecraft by EventsMC · Los archivos viajan directo entre navegadores (P2P), no se guardan en ningún servidor. No cierres la pestaña durante el tradeo.</footer>
 
-  <script src="/socket.io/socket.io.js"></script>
+  <script src="vendor/peerjs.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

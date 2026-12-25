@@ -1,33 +1,29 @@
 # Tradeos Minecraft by EventsMC
 
-Web para intercambiar archivos (`.zip`, `.jar`, `.json` o cualquier otro) entre 2 o más personas, de forma segura y al mismo tiempo.
+Web para intercambiar archivos (`.zip`, `.jar`, `.json` o cualquier otro) entre 2 o más personas al mismo tiempo.
+
+Funciona entera en **GitHub Pages**, sin servidor propio: los archivos viajan directo de navegador a navegador (P2P con WebRTC, usando [PeerJS](https://peerjs.com/) y su servidor de enlace gratuito). No se guarda ningún archivo en ningún servidor.
 
 ## Cómo funciona
 
-1. Una persona escribe su nombre, elige cuántas personas participan (2 a 8) y pulsa **Generar código**.
-2. Las demás escriben ese código y pulsan **Entrar**.
-3. Cada persona suelta (o elige) su archivo y pulsa **Enviar**. Los demás solo ven el **nombre** y el tamaño del archivo, nunca el contenido.
-4. Cuando **todos** han enviado, el intercambio se hace a la vez: cada persona puede descargar los archivos de los demás. Antes de eso puedes cambiar tu archivo con **Cancelar envío**.
-5. Tras el intercambio aparece **Pedir devolución**. A los demás les sale **Aceptar devolución** (o Rechazar). Si todos aceptan, cada archivo vuelve a su dueño: ya nadie puede descargar archivos ajenos y cada uno puede volver a bajar el suyo.
+1. Una persona escribe su nombre, elige cuántas personas participan (2 a 8) y pulsa **Generar código**. Esa persona es el anfitrión.
+2. Las demás escriben el código y pulsan **Entrar**.
+3. Cada persona suelta (o elige) su archivo y pulsa **Enviar**. Los demás solo ven el **nombre** y el tamaño del archivo; el contenido no sale de tu navegador hasta el intercambio.
+4. Una vez enviado, **no se puede cancelar ni cambiar** el archivo.
+5. Cuando la sala está llena y **todos** han enviado, los archivos se intercambian a la vez y cada persona puede descargar los de los demás.
+6. Tras el intercambio aparece **Pedir devolución**. A los demás les sale **Aceptar devolución** (o Rechazar). Si todos aceptan, cada archivo vuelve a su dueño: los archivos ajenos se borran de cada navegador y cada uno puede volver a descargar el suyo.
 
-## Ejecutar
+## Importante
 
-Requiere Node.js 18 o superior.
+- Nadie debe cerrar la pestaña durante el tradeo. Si el anfitrión cierra la suya antes del intercambio, la sala se cierra.
+- La devolución borra los archivos ajenos de la página, pero no puede borrar una copia que alguien ya haya descargado a su ordenador.
+
+## Probar en local
+
+Sirve la carpeta con cualquier servidor estático, por ejemplo:
 
 ```bash
-npm install
-npm start
+python3 -m http.server 8080
 ```
 
-Abre http://localhost:3000.
-
-Variables opcionales:
-
-- `PORT`: puerto (por defecto `3000`).
-- `MAX_FILE_MB`: tamaño máximo por archivo en MB (por defecto `100`).
-
-## Notas
-
-- Los archivos se guardan de forma temporal en la carpeta `uploads/`, que se vacía al reiniciar el servidor. Las salas sin nadie conectado se borran a las 3 horas.
-- El servidor comprueba los permisos de cada descarga, así que no se puede bajar un archivo ajeno antes del intercambio ni después de una devolución.
-- Necesita un hosting con servidor Node (Render, Railway, un VPS…). No funciona en hostings solo estáticos como GitHub Pages, porque las salas y los archivos viven en el servidor.
+y abre http://localhost:8080.
