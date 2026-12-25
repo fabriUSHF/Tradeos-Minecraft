@@ -1,0 +1,29 @@
+{
+  "name": "tradeos-minecraft",
+  "version": "1.0.0",
+  "description": "Tradeos Minecraft by EventsMC - intercambio seguro de archivos entre 2 o más personas",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fabriUSHF/Tradeos-Minecraft.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/fabriUSHF/Tradeos-Minecraft/issues"
+  },
+  "homepage": "https://github.com/fabriUSHF/Tradeos-Minecraft#readme",
+  "dependencies": {
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "socket.io": "^4.8.4"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true
+}
