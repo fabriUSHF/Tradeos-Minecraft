@@ -7,9 +7,13 @@
   <title>Tradeos Minecraft by EventsMC</title>
   <meta name="description" content="Intercambia archivos .zip, .jar, .json o cualquier otro con 2 o más personas, de forma segura y al mismo tiempo." />
   <link rel="icon" type="image/png" href="images/favicon.png" />
+  <link rel="preload" href="fonts/Inter.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/SpaceGrotesk.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div class="space" aria-hidden="true"></div>
+
   <header class="site-header">
     <div class="container header-content">
       <div class="brand">
@@ -19,6 +23,7 @@
           <span>BY EVENTSMC</span>
         </div>
       </div>
+      <span class="header-pill"><i></i>P2P · sin servidores</span>
     </div>
   </header>
 
@@ -26,74 +31,80 @@
     <!-- Inicio -->
     <section id="home" class="screen">
       <div class="hero">
-        <div class="hero-copy">
-          <div class="eyebrow"><span class="eyebrow-line"></span>INTERCAMBIO SEGURO DE ARCHIVOS</div>
-          <h1>Tradea tus archivos <span>al mismo tiempo.</span></h1>
-          <p class="lead">Intercambia <span class="chip">.zip</span> <span class="chip">.jar</span> <span class="chip">.json</span> o cualquier otro archivo con 2 o más personas.
-            Nadie recibe nada hasta que <b>todos</b> han enviado su archivo.</p>
-          <div class="hero-actions">
-            <a class="btn outline" href="https://fabriushf.github.io/eventsmc-launcher/">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-              Ir a la página principal
-            </a>
-          </div>
-        </div>
         <div class="hero-visual" aria-hidden="true">
-          <span class="hero-orbit"></span>
-          <span class="hero-orbit orbit-two"></span>
+          <span class="ring r1"></span>
+          <span class="ring r2"></span>
+          <span class="ring r3"><i></i></span>
           <img class="hero-logo" src="images/logo.png" alt="" />
         </div>
+        <div class="eyebrow"><span class="eyebrow-line"></span>INTERCAMBIO SEGURO DE ARCHIVOS<span class="eyebrow-line"></span></div>
+        <h1>Tradea tus archivos<br /><span>al mismo tiempo.</span></h1>
+        <p class="lead">Intercambia <span class="chip">.zip</span> <span class="chip">.jar</span> <span class="chip">.json</span> o cualquier otro archivo con 2 o más personas.
+          Nadie recibe nada hasta que <b>todos</b> han enviado el suyo.</p>
+        <div class="hero-actions">
+          <a class="btn outline" href="https://fabriushf.github.io/eventsmc-launcher/">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+            Ir a la página principal
+          </a>
+        </div>
+      </div>
+
+      <div class="console">
+        <div class="console-name">
+          <label for="name">Tu nombre</label>
+          <div class="input-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+            <input id="name" maxlength="24" placeholder="Steve123" autocomplete="nickname" />
+          </div>
+        </div>
+        <div class="console-grid">
+          <div class="console-col">
+            <span class="section-kicker">NUEVA SALA</span>
+            <h2>Crear tradeo</h2>
+            <p class="col-help">Genera un código y compártelo con los demás.</p>
+            <label for="capacity">Personas en el tradeo</label>
+            <select id="capacity">
+              <option value="2">2 personas</option>
+              <option value="3">3 personas</option>
+              <option value="4">4 personas</option>
+              <option value="5">5 personas</option>
+              <option value="6">6 personas</option>
+              <option value="7">7 personas</option>
+              <option value="8">8 personas</option>
+            </select>
+            <button id="btn-create" class="btn light">Generar código</button>
+          </div>
+          <div class="console-or"><span>o</span></div>
+          <div class="console-col">
+            <span class="section-kicker">TENGO UN CÓDIGO</span>
+            <h2>Unirse a un tradeo</h2>
+            <p class="col-help">Escribe el código de 6 caracteres que te pasaron.</p>
+            <label for="code">Código de la sala</label>
+            <input id="code" maxlength="6" placeholder="ABC123" autocomplete="off" class="code-input" />
+            <button id="btn-join" class="btn outline">Entrar</button>
+          </div>
+        </div>
+        <p id="home-error" class="error" role="alert"></p>
       </div>
 
       <ol class="how">
         <li>
           <span class="how-ico"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5" /><path d="M10.7 12.3L21 2M16 7l3 3M19 4l2 2" /></svg></span>
-          <div><b>1. Código</b><small>Uno crea la sala y comparte el código.</small></div>
+          <b>Código</b><small>Uno crea la sala y comparte el código.</small>
         </li>
         <li>
           <span class="how-ico"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8" /></svg></span>
-          <div><b>2. Archivos</b><small>Cada uno suelta su archivo y pulsa Enviar.</small></div>
+          <b>Archivos</b><small>Cada uno suelta su archivo y pulsa Enviar.</small>
         </li>
         <li>
           <span class="how-ico"><svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" /></svg></span>
-          <div><b>3. Tradeo</b><small>Cuando todos envían, se intercambian a la vez.</small></div>
+          <b>Tradeo</b><small>Cuando todos envían, se intercambian a la vez.</small>
         </li>
         <li>
           <span class="how-ico"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg></span>
-          <div><b>4. Devolución</b><small>Si todos aceptan, cada archivo vuelve a su dueño.</small></div>
+          <b>Devolución</b><small>Si todos aceptan, cada archivo vuelve a su dueño.</small>
         </li>
       </ol>
-
-      <div class="panel name-panel">
-        <label for="name">Tu nombre</label>
-        <input id="name" maxlength="24" placeholder="Steve123" autocomplete="nickname" />
-      </div>
-
-      <div class="grid2">
-        <div class="panel card">
-          <span class="section-kicker">NUEVA SALA</span>
-          <h2>Crear tradeo</h2>
-          <label for="capacity">Personas en el tradeo</label>
-          <select id="capacity">
-            <option value="2">2 personas</option>
-            <option value="3">3 personas</option>
-            <option value="4">4 personas</option>
-            <option value="5">5 personas</option>
-            <option value="6">6 personas</option>
-            <option value="7">7 personas</option>
-            <option value="8">8 personas</option>
-          </select>
-          <button id="btn-create" class="btn light">Generar código</button>
-        </div>
-        <div class="panel card">
-          <span class="section-kicker">TENGO UN CÓDIGO</span>
-          <h2>Unirse a un tradeo</h2>
-          <label for="code">Código de la sala</label>
-          <input id="code" maxlength="6" placeholder="ABC123" autocomplete="off" class="code-input" />
-          <button id="btn-join" class="btn outline">Entrar</button>
-        </div>
-      </div>
-      <p id="home-error" class="error" role="alert"></p>
     </section>
 
     <!-- Sala -->
@@ -104,16 +115,19 @@
           <div class="code-big" id="room-code">------</div>
         </div>
         <div class="room-actions">
-          <button id="btn-copy" class="btn outline small">Copiar</button>
+          <button id="btn-copy" class="btn outline small">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
+            Copiar
+          </button>
           <button id="btn-leave" class="btn danger small">Salir</button>
         </div>
       </div>
 
       <ol class="steps" id="steps">
-        <li data-step="1"><span>1</span>Jugadores</li>
-        <li data-step="2"><span>2</span>Archivos</li>
-        <li data-step="3"><span>3</span>Tradeo</li>
-        <li data-step="4"><span>4</span>Listo</li>
+        <li data-step="1"><span>1</span><em>Jugadores</em></li>
+        <li data-step="2"><span>2</span><em>Archivos</em></li>
+        <li data-step="3"><span>3</span><em>Tradeo</em></li>
+        <li data-step="4"><span>4</span><em>Listo</em></li>
       </ol>
 
       <div id="status" class="status"></div>
@@ -130,22 +144,24 @@
         <button id="btn-download-all" class="btn light big">Descargar todo</button>
       </div>
 
-      <div class="panel" id="my-panel">
-        <h2>Tu archivo</h2>
-        <div id="drop" class="drop" tabindex="0" role="button" aria-label="Soltar o elegir archivo">
-          <input type="file" id="file" hidden />
-          <div id="drop-text"></div>
-          <div class="progress hidden" id="progress"><div id="progress-bar"></div></div>
+      <div class="room-grid">
+        <div class="panel" id="my-panel">
+          <h2>Tu archivo</h2>
+          <div id="drop" class="drop" tabindex="0" role="button" aria-label="Soltar o elegir archivo">
+            <input type="file" id="file" hidden />
+            <div id="drop-text"></div>
+            <div class="progress hidden" id="progress"><div id="progress-bar"></div></div>
+          </div>
+          <div class="my-actions">
+            <button id="btn-send" class="btn light" disabled>Enviar</button>
+            <span class="muted small-note" id="send-note">Una vez enviado no se puede cancelar; solo se revierte con una devolución aceptada por todos.</span>
+          </div>
         </div>
-        <div class="my-actions">
-          <button id="btn-send" class="btn light" disabled>Enviar</button>
-          <span class="muted small-note" id="send-note">Una vez enviado no se puede cancelar; solo se revierte con una devolución aceptada por todos.</span>
-        </div>
-      </div>
 
-      <div class="panel">
-        <h2>Participantes <span id="count" class="muted"></span></h2>
-        <ul id="people" class="people"></ul>
+        <div class="panel">
+          <h2>Participantes <span id="count" class="muted"></span></h2>
+          <ul id="people" class="people"></ul>
+        </div>
       </div>
 
       <div class="panel hidden" id="return-panel">
@@ -165,7 +181,7 @@
   <footer class="site-footer">
     <div class="container footer-content">
       <div class="footer-brand"><img src="images/logo.png" alt="" /><span><b>Tradeos Minecraft</b> by EventsMC</span></div>
-      <span>Los archivos viajan directo entre navegadores (P2P) y no se guardan en ningún servidor. No cierres la pestaña durante el tradeo.</span>
+      <span>Los archivos viajan directo entre navegadores y no se guardan en ningún servidor. No cierres la pestaña durante el tradeo.</span>
     </div>
   </footer>
 

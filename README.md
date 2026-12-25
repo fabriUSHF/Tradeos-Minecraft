@@ -27,3 +27,8 @@ python3 -m http.server 8080
 ```
 
 y abre http://localhost:8080.
+
+## Créditos
+
+- Letras [Inter](https://rsms.me/inter/) y [Space Grotesk](https://github.com/floriankarsten/space-grotesk), con licencia SIL Open Font License, incluidas en `fonts/`.
+- [PeerJS](https://peerjs.com/) (licencia MIT), incluido en `vendor/`.

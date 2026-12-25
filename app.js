@@ -517,7 +517,8 @@
     const my = me();
     const all = state.participants;
     const sent = all.filter((p) => p.submitted).length;
-    $('room-code').textContent = state.code;
+    $('room-code').innerHTML = [...state.code].map((c) => `<span>${esc(c)}</span>`).join('');
+    $('room-code').setAttribute('aria-label', state.code);
     $('count').textContent = `(${all.length}/${state.capacity})`;
 
     const st = $('status');
