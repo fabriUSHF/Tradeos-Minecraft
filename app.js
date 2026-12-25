@@ -440,6 +440,53 @@
     return ownUrl;
   }
 
+  function fileIcon(name, small) {
+    const ext = (String(name).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
+    const kind = ['zip', 'rar', '7z', 'mcpack', 'mcworld', 'mrpack'].includes(ext) ? 'zip'
+      : ext === 'jar' ? 'jar'
+      : ['json', 'mcmeta', 'yml', 'yaml', 'toml', 'txt', 'cfg', 'properties'].includes(ext) ? 'json'
+      : ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext) ? 'img' : '';
+    const label = esc((ext || 'file').slice(0, 4).toUpperCase());
+    return `<span class="ficon ${kind}${small ? ' sm' : ''}" aria-hidden="true">${label}</span>`;
+  }
+
+  function triggerDownload(url, name) {
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // Descargar todo: todos los archivos recibidos (nunca el tuyo) en un .zip.
+  $('btn-download-all').onclick = async () => {
+    const files = state.participants.filter((p) => p.id !== myId && received[p.id]).map((p) => received[p.id]);
+    if (!files.length) return;
+    if (files.length === 1) return triggerDownload(files[0].url, files[0].name);
+    const btn = $('btn-download-all');
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Preparando…';
+    try {
+      const zip = await makeZip(await Promise.all(files.map(async (f) => ({ name: f.name, blob: await (await fetch(f.url)).blob() }))));
+      const url = URL.createObjectURL(zip);
+      triggerDownload(url, `tradeo-${state.code}.zip`);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      console.error(e);
+      toast('No se pudo crear el .zip. Descarga los archivos uno por uno.');
+    } finally {
+      btn.disabled = false; btn.textContent = label;
+    }
+  };
+
+  function renderSteps(all) {
+    const full = all.length >= state.capacity;
+    const active = state.status === 'waiting' ? (full ? 2 : 1) : state.status === 'trading' ? 3 : 5;
+    document.querySelectorAll('#steps li').forEach((li) => {
+      const n = Number(li.dataset.step);
+      li.classList.toggle('done', n < active);
+      li.classList.toggle('active', n === active);
+    });
+  }
+
   const me = () => state.participants.find((p) => p.id === myId) || { file: null, submitted: false };
 
   function tradeProgress() {
@@ -498,6 +545,18 @@
     }
     if (state.hostGone) st.textContent += ' (El anfitrión cerró la sala.)';
     renderProgress();
+    renderSteps(all);
+
+    // Panel "Descargar todo"
+    const got = all.filter((p) => p.id !== myId && received[p.id]);
+    const showDl = state.status === 'traded' && got.length > 0;
+    $('download-panel').classList.toggle('hidden', !showDl);
+    if (showDl) {
+      const total = got.reduce((n, p) => n + received[p.id].size, 0);
+      $('download-summary').textContent = `${got.length} archivo${got.length > 1 ? 's' : ''} de ${got.map((p) => p.name).join(', ')} · ${fmtSize(total)}` +
+        (got.length > 1 ? '. Se descargan juntos en un .zip, o uno por uno más abajo.' : '.');
+      $('btn-download-all').textContent = got.length > 1 ? 'Descargar todo' : 'Descargar';
+    }
 
     // Mi archivo
     const locked = state.status !== 'waiting' || my.submitted;
@@ -506,9 +565,9 @@
     if (my.file) {
       const ownDl = state.status === 'returned' && myFile
         ? `<div><a class="dl" download="${esc(cleanFile(myFile.name))}" href="${myFileUrl()}">⬇ Descargar mi archivo devuelto</a></div>` : '';
-      $('drop-text').innerHTML = `<div class="fname">${esc(my.file.name)}</div><div class="muted">${fmtSize(my.file.size)}${locked ? (my.submitted && state.status === 'waiting' ? ' · enviado 🔒' : '') : ' · haz clic o suelta otro para cambiarlo'}</div>${ownDl}`;
+      $('drop-text').innerHTML = `<div class="file-card">${fileIcon(my.file.name)}<div><div class="fname">${esc(my.file.name)}</div><div class="muted">${fmtSize(my.file.size)}${locked ? (my.submitted && state.status === 'waiting' ? ' · enviado 🔒' : '') : ' · haz clic o suelta otro para cambiarlo'}</div>${ownDl}</div></div>`;
     } else {
-      $('drop-text').innerHTML = 'Suelta tu archivo aquí o <u>haz clic para elegirlo</u>';
+      $('drop-text').innerHTML = '<div class="drop-empty"><span class="big-ico">📥</span>Suelta tu archivo aquí o <u>haz clic para elegirlo</u><div class="muted">.zip, .jar, .json o cualquier otro</div></div>';
     }
     $('btn-send').classList.toggle('hidden', state.status !== 'waiting' || my.submitted);
     $('btn-send').disabled = !my.file;
@@ -524,10 +583,10 @@
       else if (state.status === 'traded') tag = '<span class="tag ok">Intercambiado</span>';
       else tag = '<span class="tag gold">Devuelto</span>';
       const off = p.connected ? '' : '<span class="tag off">Desconectado</span>';
-      const fileTxt = p.file ? `<b>${esc(p.file.name)}</b> · ${fmtSize(p.file.size)}` : 'Sin archivo todavía';
+      const fileTxt = p.file ? `${fileIcon(p.file.name, true)}<span><b>${esc(p.file.name)}</b> · ${fmtSize(p.file.size)}</span>` : 'Sin archivo todavía';
       const r = received[p.id];
       const dl = !isMe && r && state.status === 'traded' ? `<a class="dl" download="${esc(r.name)}" href="${r.url}">⬇ Descargar</a>` : '';
-      return `<li class="person">
+      return `<li class="person${isMe ? ' me' : ''}">
         <div class="avatar" style="background:${avatarColor(p.id)}"></div>
         <div><div class="pname">${esc(p.name)}${isMe ? ' <span class="muted">(tú)</span>' : ''}${p.id === state.hostId ? ' <span class="muted">· anfitrión</span>' : ''}</div>
         <div class="pfile">${fileTxt}</div></div>

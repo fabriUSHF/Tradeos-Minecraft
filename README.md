@@ -10,7 +10,7 @@ Funciona entera en **GitHub Pages**, sin servidor propio: los archivos viajan di
 2. Las demás escriben el código y pulsan **Entrar**.
 3. Cada persona suelta (o elige) su archivo y pulsa **Enviar**. Los demás solo ven el **nombre** y el tamaño del archivo; el contenido no sale de tu navegador hasta el intercambio.
 4. Una vez enviado, **no se puede cancelar ni cambiar** el archivo.
-5. Cuando la sala está llena y **todos** han enviado, los archivos se intercambian a la vez y cada persona puede descargar los de los demás.
+5. Cuando la sala está llena y **todos** han enviado, los archivos se intercambian a la vez y cada persona puede descargar los de los demás: con el botón grande **Descargar todo** (un `.zip` con todos los archivos recibidos, sin el tuyo) o uno por uno.
 6. Tras el intercambio aparece **Pedir devolución**. A los demás les sale **Aceptar devolución** (o Rechazar). Si todos aceptan, cada archivo vuelve a su dueño: los archivos ajenos se borran de cada navegador y cada uno puede volver a descargar el suyo.
 
 ## Importante
