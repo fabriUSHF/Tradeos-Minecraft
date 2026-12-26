@@ -109,6 +109,8 @@
 
     <!-- Sala -->
     <section id="room" class="screen hidden">
+     <div class="room-layout">
+      <div class="room-main">
       <div class="panel room-head">
         <div>
           <span class="section-kicker">CÓDIGO DE LA SALA</span>
@@ -173,6 +175,43 @@
           <button id="btn-decline-return" class="btn danger hidden">Rechazar</button>
         </div>
       </div>
+      </div>
+
+      <aside class="chat" id="chat" aria-label="Chat de la sala">
+        <div class="chat-head">
+          <div>
+            <h2>Chat de la sala</h2>
+            <span class="chat-online"><i></i><span id="chat-online"></span></span>
+          </div>
+          <button class="chat-close" id="chat-close" aria-label="Cerrar chat">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <ul class="chat-log" id="chat-log" aria-live="polite"></ul>
+        <div class="chat-typing" id="chat-typing"></div>
+        <div class="chat-emojis" id="chat-emojis">
+          <button type="button" data-emoji="👍">👍</button>
+          <button type="button" data-emoji="😂">😂</button>
+          <button type="button" data-emoji="🔥">🔥</button>
+          <button type="button" data-emoji="❤️">❤️</button>
+          <button type="button" data-emoji="👀">👀</button>
+          <button type="button" data-emoji="🎉">🎉</button>
+          <button type="button" data-emoji="✅">✅</button>
+          <button type="button" data-emoji="🙏">🙏</button>
+        </div>
+        <form class="chat-form" id="chat-form" autocomplete="off">
+          <input id="chat-input" maxlength="500" placeholder="Escribe un mensaje…" aria-label="Mensaje" />
+          <button class="btn light chat-send" aria-label="Enviar mensaje">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" /></svg>
+          </button>
+        </form>
+      </aside>
+     </div>
+
+      <button class="chat-fab" id="chat-fab" aria-label="Abrir chat">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
+        <span class="chat-badge hidden" id="chat-badge">0</span>
+      </button>
     </section>
   </main>
 

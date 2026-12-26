@@ -13,6 +13,10 @@ Funciona entera en **GitHub Pages**, sin servidor propio: los archivos viajan di
 5. Cuando la sala está llena y **todos** han enviado, los archivos se intercambian a la vez y cada persona puede descargar los de los demás: con el botón grande **Descargar todo** (un `.zip` con todos los archivos recibidos, sin el tuyo) o uno por uno.
 6. Tras el intercambio aparece **Pedir devolución**. A los demás les sale **Aceptar devolución** (o Rechazar). Si todos aceptan, cada archivo vuelve a su dueño: los archivos ajenos se borran de cada navegador y cada uno puede volver a descargar el suyo.
 
+## Chat de la sala
+
+Cada sala tiene su propio chat: mensajes con nombre y hora, emojis rápidos, aviso de "escribiendo…", avisos automáticos (quién entra, quién envía, intercambio, devoluciones) y contador de mensajes sin leer en el móvil. Quien entra tarde ve los últimos 50 mensajes. El anfitrión puede expulsar a alguien antes del intercambio. Los mensajes no se guardan: desaparecen al cerrar la sala.
+
 ## Importante
 
 - Nadie debe cerrar la pestaña durante el tradeo. Si el anfitrión cierra la suya antes del intercambio, la sala se cierra.

@@ -13,6 +13,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
   const cleanName = (n) => String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24) || 'Jugador';
+  const cleanText = (t) => String(t || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 500);
   const cleanFile = (n) => String(n || 'archivo').replace(/[\/\\\u0000-\u001f]/g, '_').slice(0, 200);
   const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
   let toastTimer;
@@ -83,12 +84,22 @@
   let received = {};        // owner -> { name, size, url }
   let sentBytes = 0;
   let sendTotal = 0;
+  // Chat
+  let chatLog = [];            // anfitrión: historial de la sala
+  let chatSeq = 0;
+  const typingMap = new Map(); // anfitrión: id -> último aviso de "escribiendo"
+  const kickedIds = new Set(); // anfitrión: expulsados pendientes de cerrar
+  const chatRate = new Map();  // anfitrión: id -> marcas de tiempo recientes
+  let lastChatEntry = null;
+  let unread = 0;
 
   function resetAll() {
     try { peer && peer.destroy(); } catch {}
     peer = null; isHost = false; myId = null; myFile = null; state = null;
     hostConn = null; hostSender = null; guests.clear();
     dropReceived(); incoming = {}; sentBytes = 0; sendTotal = 0;
+    chatLog = []; chatSeq = 0; typingMap.clear(); kickedIds.clear(); chatRate.clear();
+    resetChatUI();
   }
   function dropReceived() {
     for (const r of Object.values(received)) URL.revokeObjectURL(r.url);
@@ -105,6 +116,59 @@
   function hostNotice(msg, exceptId) {
     for (const [id, { sender }] of guests) if (id !== exceptId) sender.push({ t: 'notice', msg });
     if (exceptId !== myId) toast(msg);
+    hostChat({ kind: 'sys', text: msg });
+  }
+
+  // ---------- Chat (anfitrión) ----------
+  const CHAT_HISTORY = 50;
+  function hostChat(entry) {
+    entry.ts = Date.now();
+    entry.k = ++chatSeq;
+    chatLog.push(entry);
+    if (chatLog.length > 200) chatLog.shift();
+    for (const { sender } of guests.values()) sender.push({ t: 'chat', entry });
+    addChatEntry(entry);
+  }
+  function hostSay(fromId, text) {
+    const p = P(fromId);
+    text = cleanText(text);
+    if (!p || !text) return;
+    // Máximo 6 mensajes cada 5 segundos por persona
+    const now = Date.now();
+    const recent = (chatRate.get(fromId) || []).filter((t) => now - t < 5000);
+    if (recent.length >= 6) {
+      if (fromId === myId) toast('Vas muy rápido, espera un momento.');
+      else guests.get(fromId)?.sender.push({ t: 'err', msg: 'Vas muy rápido, espera un momento.' });
+      return;
+    }
+    recent.push(now); chatRate.set(fromId, recent);
+    const wasTyping = typingMap.delete(fromId);
+    hostChat({ kind: 'msg', from: fromId, name: p.name, text });
+    if (wasTyping) hostTypingBroadcast();
+  }
+  function hostTyping(fromId, on) {
+    const had = typingMap.has(fromId);
+    if (on) typingMap.set(fromId, Date.now()); else typingMap.delete(fromId);
+    if (had !== !!on) hostTypingBroadcast();
+  }
+  function hostTypingBroadcast() {
+    const ids = [...typingMap.keys()];
+    for (const { sender } of guests.values()) sender.push({ t: 'typing', ids });
+    setTyping(ids);
+  }
+  setInterval(() => {
+    if (!isHost) return;
+    let changed = false;
+    for (const [id, t] of typingMap) if (Date.now() - t > 6000) { typingMap.delete(id); changed = true; }
+    if (changed) hostTypingBroadcast();
+  }, 1500);
+  function hostKick(id) {
+    if (!isHost || !state || state.status !== 'waiting' || id === myId) return;
+    const g = guests.get(id);
+    if (!g) return;
+    kickedIds.add(id);
+    g.sender.push({ t: 'kicked' });
+    setTimeout(() => { try { g.conn.close(); } catch {} }, 400);
   }
   const P = (id) => state.participants.find((p) => p.id === id);
 
@@ -121,8 +185,15 @@
         if (state.status !== 'waiting') return;
         if (!me.file) return reply('Primero adjunta un archivo.');
         me.submitted = true;
+        hostNotice(`${me.name} envió su archivo.`, me.id);
         hostTryTrade();
         break;
+      case 'say':
+        hostSay(fromId, msg.text);
+        return;
+      case 'typing':
+        hostTyping(fromId, !!msg.on);
+        return;
       case 'got':
         me.received = true;
         hostCheckDone();
@@ -214,6 +285,7 @@
             const n = cleanName(msg.name);
             state.participants.push({ id, name: n, file: null, submitted: false, returnAccepted: false, connected: true, received: false });
             guests.get(id).sender.push({ t: 'welcome', you: id });
+            guests.get(id).sender.push({ t: 'chatHistory', entries: chatLog.slice(-CHAT_HISTORY) });
             hostNotice(`${n} se unió a la sala.`, id);
             hostBroadcast();
             return;
@@ -223,11 +295,12 @@
         conn.on('close', () => {
           if (!joined || !guests.has(id)) return;
           guests.delete(id);
+          if (typingMap.delete(id)) hostTypingBroadcast();
           const p = P(id);
           if (!p) return;
           if (state.status === 'waiting') {
             state.participants = state.participants.filter((x) => x.id !== id);
-            hostNotice(`${p.name} salió de la sala.`);
+            hostNotice(kickedIds.delete(id) ? `${p.name} fue expulsado por el anfitrión.` : `${p.name} salió de la sala.`);
           } else {
             p.connected = false;
             hostNotice(`${p.name} se desconectó.`);
@@ -270,6 +343,10 @@
           case 'send': streamMyFile([hostSender]); break;
           case 'fs': case 'fc': case 'fe': onFileMessage(msg); break;
           case 'returned': onReturned(); break;
+          case 'chat': addChatEntry(msg.entry); break;
+          case 'chatHistory': (Array.isArray(msg.entries) ? msg.entries : []).forEach((e) => addChatEntry(e, true)); break;
+          case 'typing': setTyping(Array.isArray(msg.ids) ? msg.ids : []); break;
+          case 'kicked': failHome('El anfitrión te expulsó de la sala.'); break;
         }
       });
       hostConn.on('close', () => {
@@ -450,6 +527,108 @@
     return `<span class="ficon ${kind}${small ? ' sm' : ''}" aria-hidden="true">${label}</span>`;
   }
 
+  // ======================================================================
+  // Chat (interfaz)
+  // ======================================================================
+  const chatEl = $('chat');
+  const chatLogEl = $('chat-log');
+  const chatInput = $('chat-input');
+  const baseTitle = document.title;
+  const wideChat = window.matchMedia('(min-width: 980px)');
+  const fmtTime = (ts) => new Date(ts).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  const chatVisible = () => !document.hidden && (wideChat.matches || chatEl.classList.contains('open'));
+
+  function addChatEntry(e, fromHistory) {
+    if (!e || typeof e !== 'object') return;
+    const ts = Number(e.ts) || Date.now();
+    const li = document.createElement('li');
+    if (e.kind === 'sys') {
+      li.className = 'chat-sys';
+      li.textContent = String(e.text || '');
+    } else {
+      const mine = e.from === myId;
+      const prev = lastChatEntry;
+      const grouped = prev && prev.kind === 'msg' && prev.from === e.from && ts - prev.ts < 120000;
+      li.className = 'chat-msg' + (mine ? ' mine' : '') + (grouped ? ' grouped' : '');
+      li.innerHTML = (grouped ? '' : `<div class="chat-meta"><span class="chat-avatar" style="background:${avatarColor(String(e.from || '?'))}">${esc(String(e.name || '?').charAt(0))}</span><b>${mine ? 'Tú' : esc(e.name || 'Jugador')}</b><time>${fmtTime(ts)}</time></div>`) +
+        `<div class="chat-bubble">${esc(e.text || '')}</div>`;
+    }
+    lastChatEntry = { kind: e.kind, from: e.from, ts };
+    const nearBottom = chatLogEl.scrollHeight - chatLogEl.scrollTop - chatLogEl.clientHeight < 80;
+    chatLogEl.appendChild(li);
+    while (chatLogEl.children.length > 300) chatLogEl.firstChild.remove();
+    if (nearBottom || e.from === myId || fromHistory) chatLogEl.scrollTop = chatLogEl.scrollHeight;
+    if (!fromHistory && e.kind === 'msg' && e.from !== myId && !chatVisible()) { unread++; updateUnread(); }
+  }
+  function updateUnread() {
+    const b = $('chat-badge');
+    b.textContent = unread > 99 ? '99+' : String(unread);
+    b.classList.toggle('hidden', unread === 0);
+    document.title = unread && document.hidden ? `(${unread}) ${baseTitle}` : baseTitle;
+  }
+  function clearUnread() { if (chatVisible()) { unread = 0; updateUnread(); } }
+  document.addEventListener('visibilitychange', clearUnread);
+  wideChat.addEventListener?.('change', clearUnread);
+
+  function setTyping(ids) {
+    if (!state) return;
+    const names = ids.filter((id) => id !== myId).map((id) => (state.participants.find((p) => p.id === id) || {}).name).filter(Boolean);
+    const el = $('chat-typing');
+    el.innerHTML = !names.length ? '' :
+      `<span class="dots"><i></i><i></i><i></i></span>${names.length === 1 ? `${esc(names[0])} está escribiendo…` : names.length === 2 ? `${esc(names[0])} y ${esc(names[1])} están escribiendo…` : 'Varias personas están escribiendo…'}`;
+  }
+  function resetChatUI() {
+    chatLogEl.innerHTML = ''; lastChatEntry = null; unread = 0; updateUnread();
+    $('chat-typing').innerHTML = ''; chatInput.value = ''; typingOn = false;
+    chatEl.classList.remove('open'); document.body.classList.remove('chat-open');
+  }
+
+  let typingOn = false, typingSentAt = 0;
+  function sendTyping(on) {
+    typingOn = on; typingSentAt = Date.now();
+    if (isHost) hostTyping(myId, on);
+    else if (hostSender) hostSender.push({ t: 'typing', on });
+  }
+  chatInput.addEventListener('input', () => {
+    if (!state) return;
+    const has = chatInput.value.trim().length > 0;
+    if (has && (!typingOn || Date.now() - typingSentAt > 3000)) sendTyping(true);
+    else if (!has && typingOn) sendTyping(false);
+  });
+  chatInput.addEventListener('blur', () => { if (typingOn) sendTyping(false); });
+  $('chat-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const text = cleanText(chatInput.value);
+    if (!text || !state) return;
+    if (isHost) hostSay(myId, text);
+    else if (hostSender) hostSender.push({ t: 'say', text });
+    typingOn = false;
+    chatInput.value = '';
+    chatInput.focus();
+  });
+  $('chat-emojis').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-emoji]');
+    if (!b) return;
+    const pos = chatInput.selectionStart ?? chatInput.value.length;
+    chatInput.value = (chatInput.value.slice(0, pos) + b.dataset.emoji + chatInput.value.slice(pos)).slice(0, 500);
+    chatInput.focus();
+    chatInput.setSelectionRange(pos + b.dataset.emoji.length, pos + b.dataset.emoji.length);
+    chatInput.dispatchEvent(new Event('input'));
+  });
+  $('chat-fab').onclick = () => {
+    chatEl.classList.add('open'); document.body.classList.add('chat-open');
+    chatLogEl.scrollTop = chatLogEl.scrollHeight;
+    clearUnread();
+    setTimeout(() => chatInput.focus(), 50);
+  };
+  $('chat-close').onclick = () => { chatEl.classList.remove('open'); document.body.classList.remove('chat-open'); };
+  $('people').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-kick]');
+    if (!b || !state) return;
+    const p = state.participants.find((x) => x.id === b.dataset.kick);
+    if (p && confirm(`¿Expulsar a ${p.name} de la sala?`)) hostKick(p.id);
+  });
+
   function triggerDownload(url, name) {
     const a = document.createElement('a');
     a.href = url; a.download = name;
@@ -586,18 +765,20 @@
       const off = p.connected ? '' : '<span class="tag off">Desconectado</span>';
       const fileTxt = p.file ? `${fileIcon(p.file.name, true)}<span><b>${esc(p.file.name)}</b> · ${fmtSize(p.file.size)}</span>` : 'Sin archivo todavía';
       const r = received[p.id];
+      const kick = isHost && !isMe && state.status === 'waiting' ? `<button class="kick" data-kick="${esc(p.id)}" title="Expulsar de la sala">Expulsar</button>` : '';
       const dl = !isMe && r && state.status === 'traded' ? `<a class="dl" download="${esc(r.name)}" href="${r.url}">⬇ Descargar</a>` : '';
       return `<li class="person${isMe ? ' me' : ''}">
         <div class="avatar" style="background:${avatarColor(p.id)}">${esc(p.name.charAt(0))}</div>
         <div><div class="pname">${esc(p.name)}${isMe ? ' <span class="muted">(tú)</span>' : ''}${p.id === state.hostId ? ' <span class="muted">· anfitrión</span>' : ''}</div>
         <div class="pfile">${fileTxt}</div></div>
-        <div class="right">${tag}${off}${dl}</div>
+        <div class="right">${tag}${off}${dl}${kick}</div>
       </li>`;
     });
     for (let i = all.length; i < state.capacity; i++) {
       items.push('<li class="person slot-empty"><div class="avatar"></div><div class="muted">Espacio libre…</div><div></div></li>');
     }
     $('people').innerHTML = items.join('');
+    $('chat-online').textContent = `${all.filter((p) => p.connected).length} en la sala`;
 
     // Devolución
     $('return-panel').classList.toggle('hidden', state.status !== 'traded' && state.status !== 'returned');
