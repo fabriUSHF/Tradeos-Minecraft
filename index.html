@@ -137,30 +137,39 @@
      <div class="room-layout">
       <div class="room-main">
       <div class="panel room-head">
-        <div>
-          <span class="section-kicker" data-i18n="roomCodeK">CÓDIGO DE LA SALA</span>
-          <div class="code-big" id="room-code">------</div>
-          <div class="room-badges">
-            <span class="tag hidden" id="badge-locked"><svg viewBox="0 0 24 24" width="12" height="12"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg><span data-i18n="locked"></span></span>
-            <span class="tag hidden" id="badge-pass"><svg viewBox="0 0 24 24" width="12" height="12"><circle cx="7.5" cy="15.5" r="4.5" /><path d="M10.7 12.3L21 2M16 7l3 3" /></svg><span data-i18n="withPass"></span></span>
+        <div class="room-top">
+          <div>
+            <span class="section-kicker" data-i18n="roomCodeK">CÓDIGO DE LA SALA</span>
+            <div class="code-big" id="room-code">------</div>
+            <div class="room-badges">
+              <span class="tag hidden" id="badge-locked"><svg viewBox="0 0 24 24" width="12" height="12"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg><span data-i18n="locked"></span></span>
+              <span class="tag hidden" id="badge-pass"><svg viewBox="0 0 24 24" width="12" height="12"><circle cx="7.5" cy="15.5" r="4.5" /><path d="M10.7 12.3L21 2M16 7l3 3" /></svg><span data-i18n="withPass"></span></span>
+            </div>
           </div>
+          <button id="btn-leave" class="btn danger small leave-btn" data-i18n-title="leave">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" /></svg>
+            <span data-i18n="leave">Salir</span>
+          </button>
         </div>
-        <div class="room-actions">
-          <button id="btn-invite" class="btn light small">
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M16 8a3 3 0 1 0 0-.01M6 15a3 3 0 1 0 0-.01M18 21a3 3 0 1 0 0-.01M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" /></svg>
-            <span data-i18n="invite">Invitar</span>
-          </button>
-          <button id="btn-copy" class="btn outline small">
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
-            <span data-i18n="copy">Copiar</span>
-          </button>
-          <button id="btn-lock" class="btn outline small hidden">
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-            <span id="btn-lock-text"></span>
-          </button>
-          <button id="btn-sound" class="btn outline small icon-only"></button>
-          <button id="btn-notif" class="btn outline small icon-only"></button>
-          <button id="btn-leave" class="btn danger small" data-i18n="leave">Salir</button>
+        <div class="room-bar">
+          <div class="room-actions">
+            <button id="btn-invite" class="btn light small">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M16 8a3 3 0 1 0 0-.01M6 15a3 3 0 1 0 0-.01M18 21a3 3 0 1 0 0-.01M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" /></svg>
+              <span data-i18n="invite">Invitar</span>
+            </button>
+            <button id="btn-copy" class="btn outline small">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
+              <span data-i18n="copy">Copiar código</span>
+            </button>
+            <button id="btn-lock" class="btn outline small hidden">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+              <span id="btn-lock-text"></span>
+            </button>
+          </div>
+          <div class="room-prefs">
+            <button id="btn-sound" class="pref" role="switch"></button>
+            <button id="btn-notif" class="pref" role="switch"></button>
+          </div>
         </div>
       </div>
 
@@ -183,6 +192,7 @@
           <p class="muted" id="download-summary"></p>
         </div>
         <button id="btn-download-all" class="btn light big"></button>
+        <ul class="recv-list" id="recv-list"></ul>
         <div class="safety" id="safety">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z" /><path d="M12 8v5M12 16h.01" /></svg>
           <span id="safety-text"></span>
@@ -274,12 +284,18 @@
       <div class="qr" id="share-qr"></div>
       <div class="share-code" id="share-code"></div>
       <label for="share-link" data-i18n="shareLink">Enlace de invitación</label>
-      <input id="share-link" readonly />
-      <p class="share-pass hidden" id="share-pass" data-i18n="passReminder"></p>
-      <div class="modal-actions">
-        <button id="btn-copy-link" class="btn light" data-i18n="copyLink">Copiar enlace</button>
-        <button id="btn-native-share" class="btn outline hidden" data-i18n="shareBtn">Compartir…</button>
+      <div class="link-row">
+        <input id="share-link" readonly />
+        <button id="btn-copy-link" class="btn outline small">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
+          <span data-i18n="copyLink">Copiar</span>
+        </button>
       </div>
+      <p class="share-pass hidden" id="share-pass" data-i18n="passReminder"></p>
+      <button id="btn-native-share" class="btn light share-native hidden">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13" /></svg>
+        <span data-i18n="shareBtn">Compartir</span>
+      </button>
     </div>
   </div>
 

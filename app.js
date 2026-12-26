@@ -632,20 +632,19 @@
   $('btn-lock').onclick = () => isHost && action({ t: 'lock', on: !state.locked });
 
   // Sonido y avisos
+  const ICON_SOUND = ['<path d="M11 5L6 9H3v6h3l5 4V5zM22 9l-6 6M16 9l6 6" />', '<path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />'];
+  const ICON_BELL = ['<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0M3 3l18 18" />', '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" />'];
+  function setPref(id, on, icons, label, title) {
+    const b = $(id);
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">${icons[on ? 1 : 0]}</svg><span>${t(label)}</span><i class="switch" aria-hidden="true"></i>`;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+    b.title = t(title);
+  }
   function renderToggles() {
-    $('btn-sound').innerHTML = Sound.on
-      ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></svg>'
-      : '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M11 5L6 9H3v6h3l5 4V5zM22 9l-6 6M16 9l6 6" /></svg>';
-    $('btn-sound').title = t(Sound.on ? 'soundOn' : 'soundOff');
-    $('btn-sound').classList.toggle('active', Sound.on);
-    const nOn = Notif.on;
-    $('btn-notif').innerHTML = nOn
-      ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" /></svg>'
-      : '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0M3 3l18 18" /></svg>';
-    $('btn-notif').title = t(nOn ? 'notifOn' : 'notifOff');
-    $('btn-notif').classList.toggle('active', nOn);
+    setPref('btn-sound', Sound.on, ICON_SOUND, 'soundLbl', Sound.on ? 'soundOn' : 'soundOff');
+    setPref('btn-notif', Notif.on, ICON_BELL, 'notifLbl', Notif.on ? 'notifOn' : 'notifOff');
     $('btn-notif').classList.toggle('hidden', !('Notification' in window));
-    ['btn-sound', 'btn-notif'].forEach((id) => $(id).setAttribute('aria-label', $(id).title));
   }
   $('btn-sound').onclick = () => { Sound.on = !Sound.on; if (Sound.on) Sound.play('msg'); renderToggles(); };
   $('btn-notif').onclick = async () => {
@@ -767,10 +766,10 @@
     return `<span class="ficon${small ? ' sm' : ''}${EXEC_EXT.includes(ext) ? ' exec' : ''}" aria-hidden="true">${label}</span>`;
   }
   function hashLine(hash) {
-    if (!hash) return `<div class="hash muted">${t('hashCalc')}</div>`;
-    return `<div class="hash"><span class="hash-label">${t('hash')}</span><code title="${hash}">${hash.slice(0, 10)}…${hash.slice(-6)}</code>` +
-      `<button class="mini" data-copy-hash="${hash}">${t('copyHash')}</button>` +
-      `<a class="mini" href="https://www.virustotal.com/gui/file/${hash}" target="_blank" rel="noopener noreferrer">${t('vt')} ↗</a></div>`;
+    if (!hash) return `<div class="hash"><span class="hash-label">SHA-256</span><span class="muted">${t('hashCalc')}</span></div>`;
+    return `<div class="hash"><span class="hash-label">SHA-256</span><code title="${hash}">${hash.slice(0, 12)}…${hash.slice(-6)}</code>` +
+      `<span class="hash-btns"><button class="mini" data-copy-hash="${hash}">${t('copyHash')}</button>` +
+      `<a class="mini vt" href="https://www.virustotal.com/gui/file/${hash}" target="_blank" rel="noopener noreferrer">${t('vt')} ↗</a></span></div>`;
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-copy-hash]');
@@ -1093,11 +1092,19 @@
     const got = all.filter((p) => p.id !== myId && received[p.id]);
     const showDl = state.status === 'traded' && got.length > 0;
     $('download-panel').classList.toggle('hidden', !showDl);
+    if (!showDl) $('recv-list').innerHTML = '';
     if (showDl) {
       const total = got.reduce((n, p) => n + received[p.id].size, 0);
       const names = got.map((p) => p.name).join(', ');
       $('download-summary').textContent = got.length > 1 ? t('dlSummaryN', { n: got.length, names, size: fmtSize(total) }) : t('dlSummary1', { names, size: fmtSize(total) });
       if (!$('btn-download-all').disabled) $('btn-download-all').textContent = t(got.length > 1 ? 'dlAll' : 'dl');
+      $('recv-list').innerHTML = got.map((p) => {
+        const r = received[p.id];
+        const ex = EXEC_EXT.includes(extOf(r.name));
+        return `<li class="recv${ex ? ' exec' : ''}">${fileIcon(r.name)}<div class="recv-info"><div class="recv-name">${esc(r.name)}</div>` +
+          `<div class="muted">${t('recvFrom', { name: esc(p.name) })} · ${fmtSize(r.size)}</div>${hashLine(r.hash)}</div>` +
+          `<a class="dl" download="${esc(r.name)}" href="${r.url}"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg>${t('dl')}</a></li>`;
+      }).join('');
       const execs = got.map((p) => received[p.id].name).filter((n) => EXEC_EXT.includes(extOf(n)));
       $('safety').classList.toggle('danger', execs.length > 0);
       $('safety-text').textContent = execs.length ? t('warnExec', { list: execs.join(', ') }) : t('warnGeneral');
@@ -1136,15 +1143,12 @@
       const off = p.connected ? '' : `<span class="tag off">${t('tagOffline')}</span>`;
       const count = p.file && p.file.count > 1 ? ` · ${t('packedInfo', { n: p.file.count })}` : '';
       const fileTxt = p.file ? `${fileIcon(p.file.name, true)}<span><b>${esc(p.file.name)}</b> · ${fmtSize(p.file.size)}${count}</span>` : t('noFile');
-      const r = received[p.id];
-      const showR = !isMe && r && state.status === 'traded';
-      const dl = showR ? `<a class="dl" download="${esc(r.name)}" href="${r.url}">⬇ ${t('dl')}</a>` : '';
       const kick = isHost && !isMe && state.status === 'waiting' ? `<button class="kick" data-kick="${esc(p.id)}" title="${t('kickTitle')}">${t('kick')}</button>` : '';
       return `<li class="person${isMe ? ' me' : ''}">
         <div class="avatar" style="background:${avatarColor(p.id)}">${esc(p.name.charAt(0))}</div>
         <div class="pinfo"><div class="pname">${esc(p.name)}${isMe ? ` <span class="muted">${t('you')}</span>` : ''}${p.id === state.hostId ? ` <span class="muted">· ${t('host')}</span>` : ''}</div>
-        <div class="pfile">${fileTxt}</div>${showR ? hashLine(r.hash) : ''}</div>
-        <div class="right">${tag}${off}${dl}${kick}</div>
+        <div class="pfile">${fileTxt}</div></div>
+        <div class="right">${tag}${off}${kick}</div>
       </li>`;
     });
     for (let i = all.length; i < state.capacity; i++) {
