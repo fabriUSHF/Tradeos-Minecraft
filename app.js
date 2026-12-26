@@ -1,37 +1,42 @@
 // Tradeos Minecraft by EventsMC
 // Intercambio de archivos P2P (WebRTC con PeerJS). Quien crea la sala es el
-// anfitrión: guarda el estado de la sala y reenvía los archivos a los demás.
+// anfitrión: guarda el estado de la sala y reenvía archivos y mensajes.
 // Ningún archivo sale del navegador de su dueño hasta que TODOS han enviado.
 (() => {
   const $ = (id) => document.getElementById(id);
+  const { t } = I18N;
   const PREFIX = 'tradeos-eventsmc-v1-';
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const CHUNK = 16 * 1024;
   const MAX_BUFFERED = 2 * 1024 * 1024;
+  const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '🙏'];
+  const EXEC_EXT = ['jar', 'exe', 'bat', 'cmd', 'msi', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'scr', 'com', 'dll', 'sh', 'apk', 'lnk', 'reg', 'hta', 'dmg', 'pkg', 'app', 'deb'];
 
   // ---------- utilidades ----------
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
-  const cleanName = (n) => String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24) || 'Jugador';
-  const cleanText = (t) => String(t || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 500);
-  const cleanFile = (n) => String(n || 'archivo').replace(/[\/\\\u0000-\u001f]/g, '_').slice(0, 200);
+  const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
+  const cleanName = (n) => String(n || '').replace(/[\u0000-\u001f<>@]/g, '').trim().slice(0, 24) || t('defaultPlayer');
+  const cleanText = (s) => String(s || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 500);
+  const cleanFile = (n) => String(n || 'file').replace(/[\/\\\u0000-\u001f]/g, '_').slice(0, 200);
+  const extOf = (n) => (String(n).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
   const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
   let toastTimer;
   function toast(msg) {
-    const t = $('toast');
-    t.textContent = msg;
-    t.classList.remove('hidden');
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.add('hidden'), 4000);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 4000);
   }
   function avatarColor(id) {
     let h = 0;
-    for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
+    for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360;
     return `hsl(${h} 6% ${26 + (h % 5) * 4}%)`;
   }
   function show(screen) {
     $('home').classList.toggle('hidden', screen !== 'home');
     $('room').classList.toggle('hidden', screen !== 'room');
+    if (screen === 'home') renderHistory();
   }
   function peerOptions() {
     // Para pruebas locales: ?peerhost=localhost&peerport=9000&noice=1
@@ -40,6 +45,20 @@
     if (q.get('peerhost')) Object.assign(o, { host: q.get('peerhost'), port: Number(q.get('peerport') || 9000), path: q.get('peerpath') || '/', secure: false });
     if (q.get('noice')) o.config = { iceServers: [] };
     return o;
+  }
+  async function copyText(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); toast(okMsg); }
+    catch {
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast(okMsg); } catch { toast(text); }
+      ta.remove();
+    }
+  }
+  async function sha256(blob) {
+    if (!crypto.subtle) return null;
+    const buf = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
   // Cola de envío por conexión con control de flujo (para archivos grandes).
@@ -57,8 +76,8 @@
         if (dc.bufferedAmount > MAX_BUFFERED) {
           dc.bufferedAmountLowThreshold = MAX_BUFFERED / 4;
           await new Promise((r) => {
-            const done = () => { dc.removeEventListener('bufferedamountlow', done); clearTimeout(t); r(); };
-            const t = setTimeout(done, 500);
+            const done = () => { dc.removeEventListener('bufferedamountlow', done); clearTimeout(tm); r(); };
+            const tm = setTimeout(done, 500);
             dc.addEventListener('bufferedamountlow', done);
           });
           continue;
@@ -71,39 +90,91 @@
     }
   }
 
+  // ---------- sonidos (sin archivos: Web Audio) ----------
+  const Sound = {
+    ctx: null,
+    get on() { return localStorage.getItem('tradeos-sound') !== 'off'; },
+    set on(v) { localStorage.setItem('tradeos-sound', v ? 'on' : 'off'); },
+    play(kind) {
+      if (!this.on) return;
+      try {
+        this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)();
+        const notes = { msg: [[660, 0, .08]], mention: [[740, 0, .09], [988, .1, .12]], join: [[523, 0, .08], [659, .08, .1]],
+          success: [[523, 0, .1], [659, .1, .1], [784, .2, .18]], alert: [[784, 0, .12], [587, .14, .16]] }[kind] || [[600, 0, .08]];
+        const now = this.ctx.currentTime;
+        for (const [f, at, dur] of notes) {
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          o.type = 'sine'; o.frequency.value = f;
+          g.gain.setValueAtTime(0.0001, now + at);
+          g.gain.exponentialRampToValueAtTime(0.12, now + at + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + at + dur);
+          o.connect(g).connect(this.ctx.destination);
+          o.start(now + at); o.stop(now + at + dur + 0.02);
+        }
+      } catch {}
+    },
+  };
+  // Avisos del navegador (solo cuando la pestaña está en segundo plano)
+  const Notif = {
+    get on() { return localStorage.getItem('tradeos-notif') === 'on' && 'Notification' in window && Notification.permission === 'granted'; },
+    show(title, body) {
+      if (!this.on || !document.hidden) return;
+      try {
+        const n = new Notification(title, { body, icon: 'images/favicon.png', tag: 'tradeos-' + (state ? state.code : '') });
+        n.onclick = () => { window.focus(); n.close(); };
+      } catch {}
+    },
+  };
+
   // ---------- estado local ----------
   let peer = null;
   let isHost = false;
   let myId = null;
-  let myFile = null;        // File elegido por mí
+  let myFile = null;        // File que se enviará (si son varios, un .zip)
+  let myFileCount = 1;
+  let myHash = null;
+  let packing = false;
   let state = null;         // estado de la sala (copia del anfitrión)
   let hostConn = null;      // invitado: conexión con el anfitrión
   let hostSender = null;
+  let roomPass = '';        // anfitrión: contraseña de la sala (nunca se reparte)
   const guests = new Map(); // anfitrión: id -> { conn, sender }
   let incoming = {};        // owner -> { name, size, got, chunks }
-  let received = {};        // owner -> { name, size, url }
+  let received = {};        // owner -> { name, size, url, blob, hash }
   let sentBytes = 0;
   let sendTotal = 0;
+  let historyId = null;
   // Chat
   let chatLog = [];            // anfitrión: historial de la sala
   let chatSeq = 0;
   const typingMap = new Map(); // anfitrión: id -> último aviso de "escribiendo"
-  const kickedIds = new Set(); // anfitrión: expulsados pendientes de cerrar
-  const chatRate = new Map();  // anfitrión: id -> marcas de tiempo recientes
+  const kickedIds = new Set();
+  const chatRate = new Map();
+  let chatEntries = [];        // todos: mensajes mostrados (para re-dibujar al cambiar idioma)
   let lastChatEntry = null;
   let unread = 0;
 
   function resetAll() {
     try { peer && peer.destroy(); } catch {}
-    peer = null; isHost = false; myId = null; myFile = null; state = null;
-    hostConn = null; hostSender = null; guests.clear();
+    peer = null; isHost = false; myId = null; myFile = null; myFileCount = 1; myHash = null; packing = false; state = null;
+    hostConn = null; hostSender = null; roomPass = ''; guests.clear(); historyId = null;
     dropReceived(); incoming = {}; sentBytes = 0; sendTotal = 0;
     chatLog = []; chatSeq = 0; typingMap.clear(); kickedIds.clear(); chatRate.clear();
     resetChatUI();
+    closeShare();
   }
   function dropReceived() {
     for (const r of Object.values(received)) URL.revokeObjectURL(r.url);
     received = {};
+  }
+
+  // Aviso de la sala: se traduce en cada navegador (key + vars).
+  function showNotice(key, vars, quiet) {
+    if (quiet) return;
+    toast(t(key, vars));
+    const sound = { n_joined: 'join', n_allSent: 'success', n_traded: 'success', n_returned: 'success', n_reqRet: 'alert', n_sent: 'msg' }[key];
+    if (sound) Sound.play(sound);
+    if (['n_joined', 'n_sent', 'n_allSent', 'n_traded', 'n_reqRet', 'n_returned'].includes(key)) Notif.show('Tradeos Minecraft', t(key, vars));
   }
 
   // ======================================================================
@@ -113,17 +184,19 @@
     for (const { sender } of guests.values()) sender.push({ t: 'state', state });
     render();
   }
-  function hostNotice(msg, exceptId) {
-    for (const [id, { sender }] of guests) if (id !== exceptId) sender.push({ t: 'notice', msg });
-    if (exceptId !== myId) toast(msg);
-    hostChat({ kind: 'sys', text: msg });
+  function hostNotice(key, vars, exceptId) {
+    for (const [id, { sender }] of guests) sender.push({ t: 'notice', key, vars, quiet: id === exceptId });
+    showNotice(key, vars, exceptId === myId);
+    hostChat({ kind: 'sys', key, vars });
   }
+  const P = (id) => state.participants.find((p) => p.id === id);
 
   // ---------- Chat (anfitrión) ----------
   const CHAT_HISTORY = 50;
   function hostChat(entry) {
     entry.ts = Date.now();
     entry.k = ++chatSeq;
+    if (entry.kind === 'msg') entry.reactions = {};
     chatLog.push(entry);
     if (chatLog.length > 200) chatLog.shift();
     for (const { sender } of guests.values()) sender.push({ t: 'chat', entry });
@@ -133,18 +206,28 @@
     const p = P(fromId);
     text = cleanText(text);
     if (!p || !text) return;
-    // Máximo 6 mensajes cada 5 segundos por persona
     const now = Date.now();
-    const recent = (chatRate.get(fromId) || []).filter((t) => now - t < 5000);
+    const recent = (chatRate.get(fromId) || []).filter((x) => now - x < 5000);
     if (recent.length >= 6) {
-      if (fromId === myId) toast('Vas muy rápido, espera un momento.');
-      else guests.get(fromId)?.sender.push({ t: 'err', msg: 'Vas muy rápido, espera un momento.' });
+      if (fromId === myId) toast(t('tooFast'));
+      else guests.get(fromId)?.sender.push({ t: 'err', key: 'tooFast' });
       return;
     }
     recent.push(now); chatRate.set(fromId, recent);
     const wasTyping = typingMap.delete(fromId);
     hostChat({ kind: 'msg', from: fromId, name: p.name, text });
     if (wasTyping) hostTypingBroadcast();
+  }
+  function hostReact(fromId, k, emoji) {
+    if (!REACTIONS.includes(emoji)) return;
+    const e = chatLog.find((x) => x.k === k && x.kind === 'msg');
+    if (!e) return;
+    const list = e.reactions[emoji] || [];
+    const i = list.indexOf(fromId);
+    if (i >= 0) list.splice(i, 1); else list.push(fromId);
+    if (list.length) e.reactions[emoji] = list; else delete e.reactions[emoji];
+    for (const { sender } of guests.values()) sender.push({ t: 'react', k, reactions: e.reactions });
+    applyReactions(k, e.reactions);
   }
   function hostTyping(fromId, on) {
     const had = typingMap.has(fromId);
@@ -159,7 +242,7 @@
   setInterval(() => {
     if (!isHost) return;
     let changed = false;
-    for (const [id, t] of typingMap) if (Date.now() - t > 6000) { typingMap.delete(id); changed = true; }
+    for (const [id, x] of typingMap) if (Date.now() - x > 6000) { typingMap.delete(id); changed = true; }
     if (changed) hostTypingBroadcast();
   }, 1500);
   function hostKick(id) {
@@ -170,30 +253,34 @@
     g.sender.push({ t: 'kicked' });
     setTimeout(() => { try { g.conn.close(); } catch {} }, 400);
   }
-  const P = (id) => state.participants.find((p) => p.id === id);
 
   function hostHandle(fromId, msg) {
     const me = P(fromId);
     if (!me) return;
-    const reply = (m) => fromId === myId ? toast(m) : guests.get(fromId)?.sender.push({ t: 'err', msg: m });
+    const reply = (key) => fromId === myId ? toast(t(key)) : guests.get(fromId)?.sender.push({ t: 'err', key });
     switch (msg.t) {
       case 'meta':
         if (state.status !== 'waiting' || me.submitted) return;
-        me.file = msg.file ? { name: cleanFile(msg.file.name), size: Math.max(0, Number(msg.file.size) || 0) } : null;
+        me.file = msg.file ? {
+          name: cleanFile(msg.file.name), size: Math.max(0, Number(msg.file.size) || 0),
+          count: Math.min(100000, Math.max(1, parseInt(msg.file.count, 10) || 1)),
+        } : null;
         break;
       case 'submit':
         if (state.status !== 'waiting') return;
-        if (!me.file) return reply('Primero adjunta un archivo.');
+        if (!me.file) return reply('errAttach');
         me.submitted = true;
-        hostNotice(`${me.name} envió su archivo.`, me.id);
+        hostNotice('n_sent', { name: me.name }, me.id);
         hostTryTrade();
         break;
-      case 'say':
-        hostSay(fromId, msg.text);
-        return;
-      case 'typing':
-        hostTyping(fromId, !!msg.on);
-        return;
+      case 'lock':
+        if (fromId !== myId || state.status !== 'waiting') return;
+        state.locked = !!msg.on;
+        hostNotice(state.locked ? 'n_locked' : 'n_unlocked', {}, myId);
+        break;
+      case 'say': hostSay(fromId, msg.text); return;
+      case 'typing': hostTyping(fromId, !!msg.on); return;
+      case 'react': hostReact(fromId, Number(msg.k), String(msg.emoji)); return;
       case 'got':
         me.received = true;
         hostCheckDone();
@@ -202,7 +289,7 @@
         if (state.status !== 'traded' || state.returnRequestedBy) return;
         state.returnRequestedBy = me.id;
         state.participants.forEach((p) => { p.returnAccepted = p.id === me.id; });
-        hostNotice(`${me.name} pidió una devolución.`, me.id);
+        hostNotice('n_reqRet', { name: me.name }, me.id);
         hostCheckReturn();
         break;
       case 'accReturn':
@@ -215,7 +302,7 @@
         const mine = state.returnRequestedBy === me.id;
         state.returnRequestedBy = null;
         state.participants.forEach((p) => { p.returnAccepted = false; });
-        hostNotice(mine ? `${me.name} canceló la petición de devolución.` : `${me.name} rechazó la devolución.`, me.id);
+        hostNotice(mine ? 'n_cancelRet' : 'n_declRet', { name: me.name }, me.id);
         break;
       }
       case 'fs': case 'fc': case 'fe':
@@ -223,7 +310,7 @@
         if (state.status !== 'trading' || msg.owner !== fromId) return;
         onFileMessage(msg);
         for (const [id, g] of guests) if (id !== fromId) g.sender.push(msg);
-        return; // sin broadcast por cada trozo
+        return;
       default: return;
     }
     hostBroadcast();
@@ -235,7 +322,7 @@
     if (!list.every((p) => p.submitted && p.file)) return;
     state.status = 'trading';
     list.forEach((p) => { p.received = false; });
-    hostNotice('¡Todos enviaron! Intercambiando archivos…');
+    hostNotice('n_allSent', {});
     for (const { sender } of guests.values()) sender.push({ t: 'send' });
     streamMyFile([...guests.values()].map((g) => g.sender));
   }
@@ -243,7 +330,7 @@
     if (state.status !== 'trading') return;
     if (state.participants.every((p) => p.received)) {
       state.status = 'traded';
-      hostNotice('¡Intercambio completado! Ya puedes descargar los archivos de los demás.');
+      hostNotice('n_traded', {});
     }
   }
   function hostCheckReturn() {
@@ -252,18 +339,19 @@
       state.returnRequestedBy = null;
       for (const { sender } of guests.values()) sender.push({ t: 'returned' });
       onReturned();
-      hostNotice('Devolución completada: cada archivo volvió a su dueño.');
+      hostNotice('n_returned', {});
     }
   }
 
-  function startHost(name, capacity) {
+  function startHost(name, capacity, pass) {
     const code = randomCode();
     peer = new Peer(PREFIX + code, peerOptions());
     peer.on('open', () => {
       isHost = true;
       myId = 'host';
+      roomPass = pass;
       state = {
-        code, capacity, status: 'waiting', hostId: myId, returnRequestedBy: null,
+        code, capacity, status: 'waiting', hostId: myId, returnRequestedBy: null, locked: false, hasPass: !!pass,
         participants: [{ id: myId, name, file: null, submitted: false, returnAccepted: false, connected: true, received: false }],
       };
       show('room');
@@ -272,21 +360,23 @@
     peer.on('connection', (conn) => {
       conn.on('open', () => {
         const id = conn.peer;
-        const reject = (m) => { conn.send({ t: 'err', msg: m, fatal: true }); setTimeout(() => conn.close(), 500); };
+        const reject = (key) => { conn.send({ t: 'err', key, fatal: true }); setTimeout(() => conn.close(), 500); };
         let joined = false;
         conn.on('data', (msg) => {
           if (!msg || typeof msg !== 'object') return;
           if (!joined) {
             if (msg.t !== 'hello') return;
-            if (state.status !== 'waiting') return reject('Esa sala ya empezó su intercambio.');
-            if (state.participants.length >= state.capacity) return reject('La sala está llena.');
+            if (state.status !== 'waiting') return reject('errStarted');
+            if (state.locked) return reject('errLocked');
+            if (roomPass && String(msg.pass || '') !== roomPass) return reject('errPass');
+            if (state.participants.length >= state.capacity) return reject('errFull');
             joined = true;
             guests.set(id, { conn, sender: new Sender(conn) });
             const n = cleanName(msg.name);
             state.participants.push({ id, name: n, file: null, submitted: false, returnAccepted: false, connected: true, received: false });
             guests.get(id).sender.push({ t: 'welcome', you: id });
             guests.get(id).sender.push({ t: 'chatHistory', entries: chatLog.slice(-CHAT_HISTORY) });
-            hostNotice(`${n} se unió a la sala.`, id);
+            hostNotice('n_joined', { name: n }, id);
             hostBroadcast();
             return;
           }
@@ -300,19 +390,19 @@
           if (!p) return;
           if (state.status === 'waiting') {
             state.participants = state.participants.filter((x) => x.id !== id);
-            hostNotice(kickedIds.delete(id) ? `${p.name} fue expulsado por el anfitrión.` : `${p.name} salió de la sala.`);
+            hostNotice(kickedIds.delete(id) ? 'n_kicked' : 'n_left', { name: p.name });
           } else {
             p.connected = false;
-            hostNotice(`${p.name} se desconectó.`);
+            hostNotice('n_disc', { name: p.name });
           }
           hostBroadcast();
         });
       });
     });
     peer.on('error', (err) => {
-      if (err.type === 'unavailable-id') { peer.destroy(); return startHost(name, capacity); }
-      if (!state) { failHome('No se pudo crear la sala: ' + peerErrorText(err)); }
-      else toast('Error de conexión: ' + peerErrorText(err));
+      if (err.type === 'unavailable-id') { peer.destroy(); return startHost(name, capacity, pass); }
+      if (!state) failHome(t('errCreate', { e: peerErrorText(err) }));
+      else toast(t('errConnGeneric', { e: peerErrorText(err) }));
     });
     peer.on('disconnected', () => { if (peer && !peer.destroyed) peer.reconnect(); });
   }
@@ -320,25 +410,23 @@
   // ======================================================================
   // INVITADO
   // ======================================================================
-  function startGuest(name, code) {
+  function startGuest(name, code, pass) {
     peer = new Peer(peerOptions());
     let welcomed = false;
-    const timeout = setTimeout(() => {
-      if (!welcomed) { failHome('No se pudo conectar con la sala. Revisa el código.'); }
-    }, 15000);
+    const timeout = setTimeout(() => { if (!welcomed) failHome(t('errConnect')); }, 15000);
     peer.on('open', () => {
       hostConn = peer.connect(PREFIX + code, { reliable: true });
       hostSender = new Sender(hostConn);
-      hostConn.on('open', () => hostSender.push({ t: 'hello', name }));
+      hostConn.on('open', () => hostSender.push({ t: 'hello', name, pass }));
       hostConn.on('data', (msg) => {
         if (!msg || typeof msg !== 'object') return;
         switch (msg.t) {
           case 'welcome': welcomed = true; clearTimeout(timeout); myId = msg.you; show('room'); break;
           case 'state': state = msg.state; render(); break;
-          case 'notice': toast(msg.msg); break;
+          case 'notice': showNotice(String(msg.key), msg.vars || {}, !!msg.quiet); break;
           case 'err':
-            if (msg.fatal) { clearTimeout(timeout); failHome(msg.msg); }
-            else toast(msg.msg);
+            if (msg.fatal) { clearTimeout(timeout); failHome(t(String(msg.key))); }
+            else toast(t(String(msg.key)));
             break;
           case 'send': streamMyFile([hostSender]); break;
           case 'fs': case 'fc': case 'fe': onFileMessage(msg); break;
@@ -346,24 +434,25 @@
           case 'chat': addChatEntry(msg.entry); break;
           case 'chatHistory': (Array.isArray(msg.entries) ? msg.entries : []).forEach((e) => addChatEntry(e, true)); break;
           case 'typing': setTyping(Array.isArray(msg.ids) ? msg.ids : []); break;
-          case 'kicked': failHome('El anfitrión te expulsó de la sala.'); break;
+          case 'react': applyReactions(Number(msg.k), msg.reactions || {}); break;
+          case 'kicked': clearTimeout(timeout); failHome(t('kicked')); break;
         }
       });
       hostConn.on('close', () => {
         if (!state) return;
         if (state.status === 'traded' || state.status === 'returned') {
-          toast('El anfitrión cerró la sala. Tus descargas siguen disponibles mientras no cierres esta pestaña.');
+          toast(t('hostClosedKeep'));
           state.hostGone = true;
           render();
         } else {
-          failHome('El anfitrión salió o se desconectó. La sala se cerró.');
+          failHome(t('hostLeft'));
         }
       });
     });
     peer.on('error', (err) => {
-      if (welcomed) return toast('Error de conexión: ' + peerErrorText(err));
+      if (welcomed) return toast(t('errConnGeneric', { e: peerErrorText(err) }));
       clearTimeout(timeout);
-      failHome(err.type === 'peer-unavailable' ? 'Código no válido o la sala ya no existe.' : 'No se pudo conectar: ' + peerErrorText(err));
+      failHome(err.type === 'peer-unavailable' ? t('errBadCode') : t('errNoConn', { e: peerErrorText(err) }));
     });
   }
 
@@ -371,16 +460,9 @@
     resetAll(); show('home'); busy(false);
     $('home-error').textContent = msg;
   }
-
   function peerErrorText(err) {
-    const map = {
-      'browser-incompatible': 'tu navegador no es compatible.',
-      network: 'sin conexión con el servidor de enlace.',
-      'server-error': 'el servidor de enlace no responde.',
-      'socket-error': 'el servidor de enlace no responde.',
-      'peer-unavailable': 'la otra persona no está disponible.',
-    };
-    return map[err.type] || err.message || String(err);
+    const key = { 'browser-incompatible': 'pe_browser', network: 'pe_network', 'server-error': 'pe_server', 'socket-error': 'pe_server', 'peer-unavailable': 'pe_peer' }[err.type];
+    return key ? t(key) : (err.message || String(err));
   }
 
   // Acción local: el anfitrión la procesa directamente, el invitado la envía.
@@ -423,8 +505,10 @@
       const f = incoming[msg.owner];
       if (!f) return;
       const blob = new Blob(f.chunks, { type: 'application/octet-stream' });
-      received[msg.owner] = { name: f.name, size: blob.size, url: URL.createObjectURL(blob) };
-      delete incoming[msg.owner];
+      const owner = msg.owner;
+      received[owner] = { name: f.name, size: blob.size, url: URL.createObjectURL(blob), blob, hash: null };
+      delete incoming[owner];
+      sha256(blob).then((h) => { if (received[owner]) { received[owner].hash = h; render(); } }).catch(() => {});
       const expected = state.participants.length - 1;
       if (Object.keys(received).length >= expected) {
         if (isHost) hostHandle(myId, { t: 'got' });
@@ -438,77 +522,237 @@
     // Los archivos ajenos se borran de este navegador; cada uno conserva el suyo.
     dropReceived();
     incoming = {};
+    saveHistory('returned');
     render();
   }
 
   // ======================================================================
-  // Interfaz
+  // Historial local (solo nombres, nunca contenido)
+  // ======================================================================
+  const HKEY = 'tradeos-history';
+  const loadHistory = () => { try { return JSON.parse(localStorage.getItem(HKEY)) || []; } catch { return []; } };
+  function saveHistory(status) {
+    if (!state) return;
+    const list = loadHistory();
+    if (!historyId) historyId = `${state.code}-${Date.now()}`;
+    const others = state.participants.filter((p) => p.id !== myId);
+    const item = {
+      id: historyId, code: state.code, ts: Date.now(), status,
+      people: others.map((p) => p.name),
+      sent: me().file ? me().file.name : '',
+      got: others.filter((p) => p.file).map((p) => p.file.name),
+    };
+    const i = list.findIndex((x) => x.id === historyId);
+    if (i >= 0) { item.ts = list[i].ts; list[i] = item; } else list.unshift(item);
+    localStorage.setItem(HKEY, JSON.stringify(list.slice(0, 30)));
+  }
+  function renderHistory() {
+    const list = loadHistory();
+    $('history').classList.toggle('hidden', !list.length);
+    const df = new Intl.DateTimeFormat(I18N.lang, { dateStyle: 'medium', timeStyle: 'short' });
+    $('history-list').innerHTML = list.map((h) => `
+      <li class="history-item">
+        <div class="history-top">
+          <span class="history-code">${esc(h.code)}</span>
+          <span class="tag ${h.status === 'returned' ? 'gold' : 'ok'}">${t(h.status === 'returned' ? 'histReturned' : 'histTraded')}</span>
+          <time class="muted">${esc(df.format(new Date(h.ts)))}</time>
+        </div>
+        <div class="history-row"><span class="muted">${t('histWith')}:</span> ${esc((h.people || []).join(', ') || '—')}</div>
+        <div class="history-row"><span class="muted">${t('histSent')}:</span> ${esc(h.sent || '—')}</div>
+        <div class="history-row"><span class="muted">${t('histGot')}:</span> ${esc((h.got || []).join(', ') || '—')}</div>
+      </li>`).join('');
+  }
+  $('btn-clear-history').onclick = () => {
+    if (!confirm(t('histConfirm'))) return;
+    localStorage.removeItem(HKEY);
+    renderHistory();
+  };
+
+  // ======================================================================
+  // Interfaz: inicio
   // ======================================================================
   $('name').value = localStorage.getItem('tradeos-name') || '';
   const q = new URLSearchParams(location.search);
-  if (q.get('code')) $('code').value = q.get('code').toUpperCase();
+  if (q.get('code')) {
+    $('code').value = q.get('code').toUpperCase().slice(0, 6);
+    setTimeout(() => { $('console').scrollIntoView({ behavior: 'smooth', block: 'center' }); ($('name').value ? $('join-pass') : $('name')).focus({ preventScroll: true }); }, 300);
+  }
 
   function getName() {
     const n = $('name').value.trim();
-    if (!n) { $('home-error').textContent = 'Escribe tu nombre primero.'; $('name').focus(); return null; }
+    if (!n) { $('home-error').textContent = t('errName'); $('name').focus(); return null; }
     localStorage.setItem('tradeos-name', n);
     $('home-error').textContent = '';
     return cleanName(n);
   }
   function busy(on) {
     $('btn-create').disabled = on; $('btn-join').disabled = on;
-    if (on) $('home-error').textContent = 'Conectando…';
+    if (on) $('home-error').textContent = t('connecting');
   }
   $('btn-create').onclick = () => {
     const name = getName(); if (!name) return;
-    if (typeof Peer === 'undefined') { $('home-error').textContent = 'No se pudo cargar la librería de conexión.'; return; }
-    busy(true); startHost(name, Math.min(8, Math.max(2, parseInt($('capacity').value, 10) || 2)));
+    if (typeof Peer === 'undefined') { $('home-error').textContent = t('errLib'); return; }
+    busy(true);
+    startHost(name, Math.min(8, Math.max(2, parseInt($('capacity').value, 10) || 2)), $('create-pass').value.slice(0, 40));
   };
   $('btn-join').onclick = () => {
     const name = getName(); if (!name) return;
     const code = $('code').value.trim().toUpperCase();
-    if (!/^[A-Z0-9]{6}$/.test(code)) { $('home-error').textContent = 'El código tiene 6 caracteres.'; return; }
-    busy(true); startGuest(name, code);
+    if (!/^[A-Z0-9]{6}$/.test(code)) { $('home-error').textContent = t('errCode'); return; }
+    if (typeof Peer === 'undefined') { $('home-error').textContent = t('errLib'); return; }
+    busy(true); startGuest(name, code, $('join-pass').value.slice(0, 40));
   };
   $('code').addEventListener('keydown', (e) => e.key === 'Enter' && $('btn-join').click());
+  $('join-pass').addEventListener('keydown', (e) => e.key === 'Enter' && $('btn-join').click());
 
-  $('btn-copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(state.code); toast('Código copiado'); }
-    catch { toast(state.code); }
-  };
+  // Idioma
+  $('lang').value = I18N.lang;
+  function applyLang() {
+    I18N.apply();
+    [...$('capacity').options].forEach((o) => { o.textContent = t('nPeople', { n: o.value }); });
+    $('chat-log').dataset.empty = t('chatEmpty');
+    renderHistory();
+    if (state) { render(); rebuildChat(); }
+  }
+  $('lang').onchange = () => { I18N.set($('lang').value); applyLang(); };
+
+  // ======================================================================
+  // Interfaz: sala
+  // ======================================================================
+  const inviteUrl = () => `${location.origin}${location.pathname}?code=${state.code}`;
+  $('btn-copy').onclick = () => state && copyText(state.code, t('codeCopied'));
   $('btn-leave').onclick = () => {
-    const warn = isHost ? '¿Salir? Eres el anfitrión: la sala se cerrará para todos.' : '¿Salir de la sala?';
-    if (!confirm(warn)) return;
+    if (!confirm(isHost ? t('leaveHost') : t('leaveGuest'))) return;
     failHome('');
   };
-  $('btn-send').onclick = () => {
-    if (!confirm('Una vez enviado no podrás cancelarlo ni cambiar el archivo. ¿Enviar?')) return;
-    action({ t: 'submit' });
-  };
+  $('btn-send').onclick = () => { if (confirm(t('confirmSend'))) action({ t: 'submit' }); };
   $('btn-request-return').onclick = () => action({ t: 'reqReturn' });
   $('btn-accept-return').onclick = () => action({ t: 'accReturn' });
   $('btn-decline-return').onclick = () => action({ t: 'decReturn' });
+  $('btn-lock').onclick = () => isHost && action({ t: 'lock', on: !state.locked });
 
+  // Sonido y avisos
+  function renderToggles() {
+    $('btn-sound').innerHTML = Sound.on
+      ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M11 5L6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></svg>'
+      : '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M11 5L6 9H3v6h3l5 4V5zM22 9l-6 6M16 9l6 6" /></svg>';
+    $('btn-sound').title = t(Sound.on ? 'soundOn' : 'soundOff');
+    $('btn-sound').classList.toggle('active', Sound.on);
+    const nOn = Notif.on;
+    $('btn-notif').innerHTML = nOn
+      ? '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" /></svg>'
+      : '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0M3 3l18 18" /></svg>';
+    $('btn-notif').title = t(nOn ? 'notifOn' : 'notifOff');
+    $('btn-notif').classList.toggle('active', nOn);
+    $('btn-notif').classList.toggle('hidden', !('Notification' in window));
+    ['btn-sound', 'btn-notif'].forEach((id) => $(id).setAttribute('aria-label', $(id).title));
+  }
+  $('btn-sound').onclick = () => { Sound.on = !Sound.on; if (Sound.on) Sound.play('msg'); renderToggles(); };
+  $('btn-notif').onclick = async () => {
+    if (Notif.on) { localStorage.setItem('tradeos-notif', 'off'); return renderToggles(); }
+    const perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+    if (perm === 'granted') { localStorage.setItem('tradeos-notif', 'on'); toast(t('notifEnabled')); }
+    else toast(t('notifDenied'));
+    renderToggles();
+  };
+
+  // Invitar (enlace + QR)
+  function qrSvg(text) {
+    const qr = qrcode(0, 'M');
+    qr.addData(text); qr.make();
+    const n = qr.getModuleCount(), m = 2;
+    let d = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+    return `<svg viewBox="0 0 ${n + 2 * m} ${n + 2 * m}" shape-rendering="crispEdges" role="img" aria-label="QR"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#101113" stroke="none"/></svg>`;
+  }
+  function openShare() {
+    if (!state) return;
+    const url = inviteUrl();
+    $('share-link').value = url;
+    $('share-code').textContent = state.code;
+    try { $('share-qr').innerHTML = qrSvg(url); } catch { $('share-qr').innerHTML = ''; }
+    $('share-pass').classList.toggle('hidden', !state.hasPass);
+    $('btn-native-share').classList.toggle('hidden', !navigator.share);
+    $('share-modal').classList.remove('hidden');
+    $('btn-copy-link').focus();
+  }
+  function closeShare() { $('share-modal').classList.add('hidden'); }
+  $('btn-invite').onclick = openShare;
+  $('share-close').onclick = closeShare;
+  $('share-modal').addEventListener('click', (e) => { if (e.target === $('share-modal')) closeShare(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeShare(); hidePicker(); } });
+  $('btn-copy-link').onclick = () => copyText($('share-link').value, t('linkCopied'));
+  $('btn-native-share').onclick = () => {
+    navigator.share({ title: 'Tradeos Minecraft', text: t('shareMsg', { code: state.code, url: inviteUrl() }), url: inviteUrl() }).catch(() => {});
+  };
+
+  // Elegir / soltar archivos (uno, varios o carpetas)
   const drop = $('drop');
-  const canEditFile = () => state && state.status === 'waiting' && !me().submitted;
-  drop.onclick = (e) => { if (e.target.closest('a')) return; if (canEditFile()) $('file').click(); };
+  const canEditFile = () => state && state.status === 'waiting' && !me().submitted && !packing;
+  drop.onclick = (e) => { if (e.target.closest('a, button')) return; if (canEditFile()) $('file').click(); };
   drop.onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), drop.click());
-  $('file').onchange = (e) => { if (e.target.files[0]) pickFile(e.target.files[0]); e.target.value = ''; };
+  $('btn-folder').onclick = () => canEditFile() && $('folder').click();
+  $('file').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) pickFiles(fs.map((f) => ({ file: f, path: f.name }))); };
+  $('folder').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) pickFiles(fs.map((f) => ({ file: f, path: f.webkitRelativePath || f.name })), true); };
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); if (canEditFile()) drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
-  drop.addEventListener('drop', (e) => {
+  drop.addEventListener('drop', async (e) => {
     e.preventDefault();
-    if (canEditFile() && e.dataTransfer.files[0]) pickFile(e.dataTransfer.files[0]);
+    if (!canEditFile()) return;
+    const items = [...(e.dataTransfer.items || [])].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+    if (items.length) {
+      const out = [];
+      const walk = async (entry, prefix) => {
+        if (entry.isFile) {
+          const f = await new Promise((res, rej) => entry.file(res, rej));
+          out.push({ file: f, path: prefix + f.name });
+        } else if (entry.isDirectory) {
+          const reader = entry.createReader();
+          let batch;
+          do {
+            batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+            for (const c of batch) await walk(c, prefix + entry.name + '/');
+          } while (batch.length);
+        }
+      };
+      try { for (const it of items) await walk(it, ''); } catch (err) { console.error(err); }
+      if (out.length) pickFiles(out, items.some((i) => i.isDirectory));
+    } else if (e.dataTransfer.files.length) {
+      pickFiles([...e.dataTransfer.files].map((f) => ({ file: f, path: f.name })));
+    }
   });
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => e.preventDefault());
   window.addEventListener('beforeunload', (e) => { if (state) { e.preventDefault(); e.returnValue = ''; } });
 
-  function pickFile(file) {
-    if (!canEditFile()) return;
-    myFile = file;
-    // Solo se comparte el NOMBRE y el tamaño; el contenido no sale hasta el tradeo.
-    action({ t: 'meta', file: { name: file.name, size: file.size } });
+  async function pickFiles(list, fromFolder) {
+    if (!canEditFile() || !list.length) return;
+    let file;
+    if (list.length === 1 && !fromFolder) {
+      file = list[0].file;
+      myFileCount = 1;
+    } else {
+      packing = true;
+      render();
+      try {
+        const tops = new Set(list.map((x) => x.path.split('/')[0]));
+        const allInOne = list.every((x) => x.path.includes('/')) && tops.size === 1;
+        const base = allInOne ? [...tops][0] : `${me().name}-${list.length}`;
+        const zip = await makeZip(list.map((x) => ({ name: x.path, blob: x.file })));
+        file = new File([zip], `${cleanFile(base)}.zip`, { type: 'application/zip' });
+        myFileCount = list.length;
+      } catch (err) {
+        console.error(err); toast(t('zipFail'));
+        packing = false; render(); return;
+      }
+      packing = false;
+    }
+    if (!state || !canEditFile()) return;
+    myFile = file; myHash = null;
+    sha256(file).then((h) => { if (myFile === file) { myHash = h; render(); } }).catch(() => {});
+    // Solo se comparte el NOMBRE, el tamaño y cuántos archivos hay dentro.
+    action({ t: 'meta', file: { name: file.name, size: file.size, count: myFileCount } });
+    render();
   }
 
   let ownUrl = null, ownUrlFile = null;
@@ -518,14 +762,45 @@
   }
 
   function fileIcon(name, small) {
-    const ext = (String(name).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
-    const kind = ['zip', 'rar', '7z', 'mcpack', 'mcworld', 'mrpack'].includes(ext) ? 'zip'
-      : ext === 'jar' ? 'jar'
-      : ['json', 'mcmeta', 'yml', 'yaml', 'toml', 'txt', 'cfg', 'properties'].includes(ext) ? 'json'
-      : ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext) ? 'img' : '';
+    const ext = extOf(name);
     const label = esc((ext || 'file').slice(0, 4).toUpperCase());
-    return `<span class="ficon ${kind}${small ? ' sm' : ''}" aria-hidden="true">${label}</span>`;
+    return `<span class="ficon${small ? ' sm' : ''}${EXEC_EXT.includes(ext) ? ' exec' : ''}" aria-hidden="true">${label}</span>`;
   }
+  function hashLine(hash) {
+    if (!hash) return `<div class="hash muted">${t('hashCalc')}</div>`;
+    return `<div class="hash"><span class="hash-label">${t('hash')}</span><code title="${hash}">${hash.slice(0, 10)}…${hash.slice(-6)}</code>` +
+      `<button class="mini" data-copy-hash="${hash}">${t('copyHash')}</button>` +
+      `<a class="mini" href="https://www.virustotal.com/gui/file/${hash}" target="_blank" rel="noopener noreferrer">${t('vt')} ↗</a></div>`;
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-copy-hash]');
+    if (b) copyText(b.dataset.copyHash, t('hashCopied'));
+  });
+
+  function triggerDownload(url, name) {
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  // Descargar todo: todos los archivos recibidos (nunca el tuyo) en un .zip.
+  $('btn-download-all').onclick = async () => {
+    const files = state.participants.filter((p) => p.id !== myId && received[p.id]).map((p) => received[p.id]);
+    if (!files.length) return;
+    if (files.length === 1) return triggerDownload(files[0].url, files[0].name);
+    const btn = $('btn-download-all');
+    btn.disabled = true; btn.textContent = t('preparing');
+    try {
+      const zip = await makeZip(files.map((f) => ({ name: f.name, blob: f.blob })));
+      const url = URL.createObjectURL(zip);
+      triggerDownload(url, `tradeo-${state.code}.zip`);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      console.error(e);
+      toast(t('zipFail'));
+    } finally {
+      btn.disabled = false; render();
+    }
+  };
 
   // ======================================================================
   // Chat (interfaz)
@@ -535,30 +810,73 @@
   const chatInput = $('chat-input');
   const baseTitle = document.title;
   const wideChat = window.matchMedia('(min-width: 980px)');
-  const fmtTime = (ts) => new Date(ts).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  const fmtTime = (ts) => new Date(ts).toLocaleTimeString(I18N.lang, { hour: '2-digit', minute: '2-digit' });
   const chatVisible = () => !document.hidden && (wideChat.matches || chatEl.classList.contains('open'));
+  const myName = () => (state && me().name) || '';
 
-  function addChatEntry(e, fromHistory) {
-    if (!e || typeof e !== 'object') return;
+  // Resalta @Nombre de los participantes
+  function renderMentions(text) {
+    let html = esc(text);
+    if (!state) return html;
+    const names = state.participants.map((p) => p.name).sort((a, b) => b.length - a.length);
+    for (const n of names) {
+      const re = new RegExp('@' + esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'gi');
+      html = html.replace(re, (m) => `<span class="mention${n === myName() ? ' me' : ''}">${m}</span>`);
+    }
+    return html;
+  }
+  const mentionsMe = (text) => !!myName() && new RegExp('@' + myName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i').test(text);
+
+  function reactionsHtml(k, reactions) {
+    const items = Object.entries(reactions || {}).filter(([e, ids]) => REACTIONS.includes(e) && Array.isArray(ids) && ids.length);
+    return items.map(([e, ids]) => `<button class="reaction${ids.includes(myId) ? ' mine' : ''}" data-react="${e}" data-k="${k}">${e} <span>${ids.length}</span></button>`).join('');
+  }
+  function applyReactions(k, reactions) {
+    const ce = chatEntries.find((x) => x.k === k);
+    if (ce) ce.reactions = reactions;
+    const box = chatLogEl.querySelector(`li[data-k="${k}"] .reactions`);
+    if (box) box.innerHTML = reactionsHtml(k, reactions);
+  }
+
+  function entryEl(e) {
     const ts = Number(e.ts) || Date.now();
     const li = document.createElement('li');
     if (e.kind === 'sys') {
       li.className = 'chat-sys';
-      li.textContent = String(e.text || '');
+      li.textContent = e.key ? t(String(e.key), e.vars || {}) : String(e.text || '');
     } else {
       const mine = e.from === myId;
       const prev = lastChatEntry;
       const grouped = prev && prev.kind === 'msg' && prev.from === e.from && ts - prev.ts < 120000;
-      li.className = 'chat-msg' + (mine ? ' mine' : '') + (grouped ? ' grouped' : '');
-      li.innerHTML = (grouped ? '' : `<div class="chat-meta"><span class="chat-avatar" style="background:${avatarColor(String(e.from || '?'))}">${esc(String(e.name || '?').charAt(0))}</span><b>${mine ? 'Tú' : esc(e.name || 'Jugador')}</b><time>${fmtTime(ts)}</time></div>`) +
-        `<div class="chat-bubble">${esc(e.text || '')}</div>`;
+      const ment = !mine && mentionsMe(e.text || '');
+      li.className = 'chat-msg' + (mine ? ' mine' : '') + (grouped ? ' grouped' : '') + (ment ? ' mentioned' : '');
+      li.dataset.k = Number(e.k) || 0;
+      li.innerHTML = (grouped ? '' : `<div class="chat-meta"><span class="chat-avatar" style="background:${avatarColor(String(e.from || '?'))}">${esc(String(e.name || '?').charAt(0))}</span><b>${mine ? t('youShort') : esc(e.name || '')}</b><time>${fmtTime(ts)}</time></div>`) +
+        `<div class="chat-line"><div class="chat-bubble">${renderMentions(e.text || '')}</div><button class="react-btn" data-pick="${Number(e.k) || 0}" title="${t('react')}" aria-label="${t('react')}"><svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="9" /><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01" /></svg></button></div>` +
+        `<div class="reactions">${reactionsHtml(Number(e.k) || 0, e.reactions)}</div>`;
     }
     lastChatEntry = { kind: e.kind, from: e.from, ts };
+    return li;
+  }
+  function addChatEntry(e, fromHistory) {
+    if (!e || typeof e !== 'object') return;
+    chatEntries.push(e);
+    if (chatEntries.length > 300) chatEntries.shift();
     const nearBottom = chatLogEl.scrollHeight - chatLogEl.scrollTop - chatLogEl.clientHeight < 80;
-    chatLogEl.appendChild(li);
+    chatLogEl.appendChild(entryEl(e));
     while (chatLogEl.children.length > 300) chatLogEl.firstChild.remove();
     if (nearBottom || e.from === myId || fromHistory) chatLogEl.scrollTop = chatLogEl.scrollHeight;
-    if (!fromHistory && e.kind === 'msg' && e.from !== myId && !chatVisible()) { unread++; updateUnread(); }
+    if (fromHistory || e.kind !== 'msg' || e.from === myId) return;
+    const ment = mentionsMe(e.text || '');
+    if (!chatVisible()) { unread++; updateUnread(); }
+    if (ment) { Sound.play('mention'); Notif.show(t('notifMention', { name: e.name }), e.text); }
+    else if (!chatVisible()) { Sound.play('msg'); Notif.show(t('notifMsg', { name: e.name }), e.text); }
+  }
+  function rebuildChat() {
+    const list = chatEntries;
+    chatEntries = []; lastChatEntry = null; chatLogEl.innerHTML = '';
+    list.forEach((e) => { chatEntries.push(e); chatLogEl.appendChild(entryEl(e)); });
+    chatLogEl.scrollTop = chatLogEl.scrollHeight;
   }
   function updateUnread() {
     const b = $('chat-badge');
@@ -570,16 +888,18 @@
   document.addEventListener('visibilitychange', clearUnread);
   wideChat.addEventListener?.('change', clearUnread);
 
+  let typingIds = [];
   function setTyping(ids) {
+    typingIds = ids;
     if (!state) return;
     const names = ids.filter((id) => id !== myId).map((id) => (state.participants.find((p) => p.id === id) || {}).name).filter(Boolean);
-    const el = $('chat-typing');
-    el.innerHTML = !names.length ? '' :
-      `<span class="dots"><i></i><i></i><i></i></span>${names.length === 1 ? `${esc(names[0])} está escribiendo…` : names.length === 2 ? `${esc(names[0])} y ${esc(names[1])} están escribiendo…` : 'Varias personas están escribiendo…'}`;
+    $('chat-typing').innerHTML = !names.length ? '' :
+      `<span class="dots"><i></i><i></i><i></i></span>${esc(names.length === 1 ? t('typing1', { a: names[0] }) : names.length === 2 ? t('typing2', { a: names[0], b: names[1] }) : t('typingN'))}`;
   }
   function resetChatUI() {
-    chatLogEl.innerHTML = ''; lastChatEntry = null; unread = 0; updateUnread();
-    $('chat-typing').innerHTML = ''; chatInput.value = ''; typingOn = false;
+    chatLogEl.innerHTML = ''; chatEntries = []; lastChatEntry = null; unread = 0; updateUnread();
+    $('chat-typing').innerHTML = ''; chatInput.value = ''; typingOn = false; typingIds = [];
+    hideSuggest(); hidePicker();
     chatEl.classList.remove('open'); document.body.classList.remove('chat-open');
   }
 
@@ -589,13 +909,44 @@
     if (isHost) hostTyping(myId, on);
     else if (hostSender) hostSender.push({ t: 'typing', on });
   }
+
+  // Autocompletar @menciones
+  function mentionQuery() {
+    const pos = chatInput.selectionStart ?? chatInput.value.length;
+    const m = chatInput.value.slice(0, pos).match(/(^|\s)@([^@\s]*)$/);
+    return m ? { start: pos - m[2].length - 1, text: m[2].toLowerCase(), pos } : null;
+  }
+  function updateSuggest() {
+    const mq = state && mentionQuery();
+    const box = $('chat-suggest');
+    if (!mq) return hideSuggest();
+    const names = state.participants.filter((p) => p.id !== myId && p.name.toLowerCase().startsWith(mq.text)).map((p) => p.name);
+    if (!names.length) return hideSuggest();
+    box.innerHTML = names.map((n) => `<button type="button" data-mention="${esc(n)}">@${esc(n)}</button>`).join('');
+    box.classList.remove('hidden');
+  }
+  function hideSuggest() { $('chat-suggest').classList.add('hidden'); }
+  $('chat-suggest').addEventListener('mousedown', (e) => e.preventDefault());
+  $('chat-suggest').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mention]');
+    const mq = mentionQuery();
+    if (!b || !mq) return;
+    const ins = `@${b.dataset.mention} `;
+    chatInput.value = (chatInput.value.slice(0, mq.start) + ins + chatInput.value.slice(mq.pos)).slice(0, 500);
+    const caret = mq.start + ins.length;
+    chatInput.focus(); chatInput.setSelectionRange(caret, caret);
+    hideSuggest();
+  });
+
   chatInput.addEventListener('input', () => {
+    updateSuggest();
     if (!state) return;
     const has = chatInput.value.trim().length > 0;
     if (has && (!typingOn || Date.now() - typingSentAt > 3000)) sendTyping(true);
     else if (!has && typingOn) sendTyping(false);
   });
-  chatInput.addEventListener('blur', () => { if (typingOn) sendTyping(false); });
+  chatInput.addEventListener('click', updateSuggest);
+  chatInput.addEventListener('blur', () => { if (typingOn) sendTyping(false); setTimeout(hideSuggest, 150); });
   $('chat-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const text = cleanText(chatInput.value);
@@ -604,6 +955,7 @@
     else if (hostSender) hostSender.push({ t: 'say', text });
     typingOn = false;
     chatInput.value = '';
+    hideSuggest();
     chatInput.focus();
   });
   $('chat-emojis').addEventListener('click', (ev) => {
@@ -615,46 +967,52 @@
     chatInput.setSelectionRange(pos + b.dataset.emoji.length, pos + b.dataset.emoji.length);
     chatInput.dispatchEvent(new Event('input'));
   });
+
+  // Reacciones
+  const picker = $('react-picker');
+  picker.innerHTML = REACTIONS.map((e) => `<button type="button" data-pick-emoji="${e}">${e}</button>`).join('');
+  let pickerK = null;
+  function hidePicker() { picker.classList.add('hidden'); pickerK = null; }
+  chatLogEl.addEventListener('click', (e) => {
+    const r = e.target.closest('[data-react]');
+    if (r) return action({ t: 'react', k: Number(r.dataset.k), emoji: r.dataset.react });
+    const b = e.target.closest('[data-pick]');
+    if (!b) return;
+    const k = Number(b.dataset.pick);
+    if (pickerK === k && !picker.classList.contains('hidden')) return hidePicker();
+    pickerK = k;
+    picker.classList.remove('hidden');
+    const rect = b.getBoundingClientRect();
+    const w = picker.offsetWidth, h = picker.offsetHeight;
+    picker.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, rect.left + rect.width / 2 - w / 2)) + 'px';
+    picker.style.top = Math.max(8, rect.top - h - 6) + 'px';
+  });
+  picker.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pick-emoji]');
+    if (b && pickerK != null) action({ t: 'react', k: pickerK, emoji: b.dataset.pickEmoji });
+    hidePicker();
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#react-picker, [data-pick]')) hidePicker(); });
+  chatLogEl.addEventListener('scroll', hidePicker);
+
   $('chat-fab').onclick = () => {
     chatEl.classList.add('open'); document.body.classList.add('chat-open');
     chatLogEl.scrollTop = chatLogEl.scrollHeight;
     clearUnread();
     setTimeout(() => chatInput.focus(), 50);
   };
-  $('chat-close').onclick = () => { chatEl.classList.remove('open'); document.body.classList.remove('chat-open'); };
+  $('chat-close').onclick = () => { chatEl.classList.remove('open'); document.body.classList.remove('chat-open'); hidePicker(); };
   $('people').addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-kick]');
     if (!b || !state) return;
     const p = state.participants.find((x) => x.id === b.dataset.kick);
-    if (p && confirm(`¿Expulsar a ${p.name} de la sala?`)) hostKick(p.id);
+    if (p && confirm(t('kickConfirm', { name: p.name }))) hostKick(p.id);
   });
 
-  function triggerDownload(url, name) {
-    const a = document.createElement('a');
-    a.href = url; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-  }
-
-  // Descargar todo: todos los archivos recibidos (nunca el tuyo) en un .zip.
-  $('btn-download-all').onclick = async () => {
-    const files = state.participants.filter((p) => p.id !== myId && received[p.id]).map((p) => received[p.id]);
-    if (!files.length) return;
-    if (files.length === 1) return triggerDownload(files[0].url, files[0].name);
-    const btn = $('btn-download-all');
-    const label = btn.textContent;
-    btn.disabled = true; btn.textContent = 'Preparando…';
-    try {
-      const zip = await makeZip(await Promise.all(files.map(async (f) => ({ name: f.name, blob: await (await fetch(f.url)).blob() }))));
-      const url = URL.createObjectURL(zip);
-      triggerDownload(url, `tradeo-${state.code}.zip`);
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (e) {
-      console.error(e);
-      toast('No se pudo crear el .zip. Descarga los archivos uno por uno.');
-    } finally {
-      btn.disabled = false; btn.textContent = label;
-    }
-  };
+  // ======================================================================
+  // Render
+  // ======================================================================
+  const me = () => state.participants.find((p) => p.id === myId) || { file: null, submitted: false, name: '' };
 
   function renderSteps(all) {
     const full = all.length >= state.capacity;
@@ -665,9 +1023,6 @@
       li.classList.toggle('active', n === active);
     });
   }
-
-  const me = () => state.participants.find((p) => p.id === myId) || { file: null, submitted: false };
-
   function tradeProgress() {
     let got = 0, total = 0;
     for (const p of state.participants) {
@@ -686,10 +1041,11 @@
     if (on) {
       const pct = Math.round(tradeProgress() * 100);
       $('trade-progress-bar').style.width = pct + '%';
-      $('status').textContent = `Intercambiando archivos… ${pct}%. No cierres la pestaña.`;
+      $('status').textContent = t('stTrading', { pct });
     }
   }
 
+  let savedTraded = false;
   function render() {
     if (!state || !myId) return;
     busy(false); $('home-error').textContent = '';
@@ -699,86 +1055,104 @@
     $('room-code').innerHTML = [...state.code].map((c) => `<span>${esc(c)}</span>`).join('');
     $('room-code').setAttribute('aria-label', state.code);
     $('count').textContent = `(${all.length}/${state.capacity})`;
+    $('badge-locked').classList.toggle('hidden', !state.locked || state.status !== 'waiting');
+    $('badge-pass').classList.toggle('hidden', !state.hasPass);
+    $('btn-lock').classList.toggle('hidden', !isHost || state.status !== 'waiting');
+    $('btn-lock-text').textContent = t(state.locked ? 'unlock' : 'lock');
+    $('btn-invite').classList.toggle('hidden', state.status !== 'waiting');
+    renderToggles();
+
+    if (state.status === 'traded' && !savedTraded) { savedTraded = true; saveHistory('traded'); }
+    if (state.status === 'waiting') savedTraded = false;
 
     const st = $('status');
     st.className = 'status';
+    const v = { n: all.length, cap: state.capacity, code: state.code, sent };
     if (state.status === 'waiting') {
       if (!my.submitted) {
         st.classList.add('warn');
-        st.textContent = my.file ? 'Pulsa "Enviar" cuando estés listo.' : 'Adjunta tu archivo y pulsa "Enviar".';
-        if (all.length < state.capacity) st.textContent += ` Faltan jugadores (${all.length}/${state.capacity}): comparte el código ${state.code}.`;
-      } else if (all.length < state.capacity) {
-        st.classList.add('info');
-        st.textContent = `Enviaste tu archivo. Esperando jugadores… (${all.length}/${state.capacity}). Comparte el código ${state.code}.`;
+        st.textContent = t(my.file ? 'stPress' : 'stAttach') + (all.length < state.capacity ? t('stMissing', v) : '');
       } else {
         st.classList.add('info');
-        st.textContent = `Enviaste tu archivo. Esperando a los demás… (${sent}/${state.capacity} listos)`;
+        st.textContent = all.length < state.capacity ? t('stSentWaitPlayers', v) : t('stSentWaitOthers', v);
       }
     } else if (state.status === 'trading') {
       st.classList.add('info');
     } else if (state.status === 'traded') {
       st.classList.add('ok');
-      st.textContent = '¡Intercambio completado! Descarga los archivos que recibiste.';
+      st.textContent = t('stTraded');
     } else {
       st.classList.add('info');
-      st.textContent = 'Devolución completada: cada archivo volvió a su dueño.';
+      st.textContent = t('stReturned');
     }
-    if (state.hostGone) st.textContent += ' (El anfitrión cerró la sala.)';
+    if (state.hostGone) st.textContent += t('stHostGone');
     renderProgress();
     renderSteps(all);
 
-    // Panel "Descargar todo"
+    // Panel "Descargar todo" + aviso de seguridad
     const got = all.filter((p) => p.id !== myId && received[p.id]);
     const showDl = state.status === 'traded' && got.length > 0;
     $('download-panel').classList.toggle('hidden', !showDl);
     if (showDl) {
       const total = got.reduce((n, p) => n + received[p.id].size, 0);
-      $('download-summary').textContent = `${got.length} archivo${got.length > 1 ? 's' : ''} de ${got.map((p) => p.name).join(', ')} · ${fmtSize(total)}` +
-        (got.length > 1 ? '. Se descargan juntos en un .zip, o uno por uno más abajo.' : '.');
-      $('btn-download-all').textContent = got.length > 1 ? 'Descargar todo' : 'Descargar';
+      const names = got.map((p) => p.name).join(', ');
+      $('download-summary').textContent = got.length > 1 ? t('dlSummaryN', { n: got.length, names, size: fmtSize(total) }) : t('dlSummary1', { names, size: fmtSize(total) });
+      if (!$('btn-download-all').disabled) $('btn-download-all').textContent = t(got.length > 1 ? 'dlAll' : 'dl');
+      const execs = got.map((p) => received[p.id].name).filter((n) => EXEC_EXT.includes(extOf(n)));
+      $('safety').classList.toggle('danger', execs.length > 0);
+      $('safety-text').textContent = execs.length ? t('warnExec', { list: execs.join(', ') }) : t('warnGeneral');
     }
 
     // Mi archivo
     const locked = state.status !== 'waiting' || my.submitted;
-    drop.classList.toggle('locked', locked);
-    $('progress').classList.add('hidden');
-    if (my.file) {
+    drop.classList.toggle('locked', locked || packing);
+    if (packing) {
+      $('drop-text').innerHTML = `<div class="drop-empty"><span class="big-ico spin"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6" /></svg></span>${t('preparing')}</div>`;
+    } else if (my.file) {
       const ownDl = state.status === 'returned' && myFile
-        ? `<div><a class="dl" download="${esc(cleanFile(myFile.name))}" href="${myFileUrl()}">⬇ Descargar mi archivo devuelto</a></div>` : '';
-      $('drop-text').innerHTML = `<div class="file-card">${fileIcon(my.file.name)}<div><div class="fname">${esc(my.file.name)}</div><div class="muted">${fmtSize(my.file.size)}${locked ? (my.submitted && state.status === 'waiting' ? ' · enviado 🔒' : '') : ' · haz clic o suelta otro para cambiarlo'}</div>${ownDl}</div></div>`;
+        ? `<div><a class="dl" download="${esc(cleanFile(myFile.name))}" href="${myFileUrl()}">⬇ ${t('downloadMine')}</a></div>` : '';
+      const count = my.file.count > 1 ? ` · ${t('packedInfo', { n: my.file.count })}` : '';
+      const hint = locked ? (my.submitted && state.status === 'waiting' ? ` · ${t('sentLock')}` : '') : ` · ${t('changeHint')}`;
+      $('drop-text').innerHTML = `<div class="file-card">${fileIcon(my.file.name)}<div><div class="fname">${esc(my.file.name)}</div><div class="muted">${fmtSize(my.file.size)}${count}${hint}</div>${ownDl}</div></div>` +
+        (myFile ? `<div class="own-hash"><span class="muted">${t('yourHash')}</span>${myHash ? `<code>${myHash.slice(0, 16)}…${myHash.slice(-8)}</code>` : `<span class="muted">${t('hashCalc')}</span>`}</div>` : '');
     } else {
-      $('drop-text').innerHTML = '<div class="drop-empty"><span class="big-ico"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg></span>Suelta tu archivo aquí o <u>haz clic para elegirlo</u><div class="muted">.zip, .jar, .json o cualquier otro</div></div>';
+      $('drop-text').innerHTML = `<div class="drop-empty"><span class="big-ico"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg></span>${t('dropHere')}<div class="muted">${t('dropHint')}</div></div>`;
     }
     $('btn-send').classList.toggle('hidden', state.status !== 'waiting' || my.submitted);
-    $('btn-send').disabled = !my.file;
+    $('btn-send').disabled = !my.file || packing;
+    $('btn-folder').classList.toggle('hidden', locked);
+    $('btn-folder').disabled = packing;
     $('send-note').classList.toggle('hidden', state.status !== 'waiting');
 
     // Participantes
     const items = all.map((p) => {
       const isMe = p.id === myId;
       let tag;
-      if (state.status === 'waiting') tag = p.submitted ? '<span class="tag ok">Enviado 🔒</span>' : '<span class="tag wait">Esperando</span>';
-      else if (state.status === 'trading') tag = p.received ? '<span class="tag ok">Recibido</span>' : '<span class="tag wait">Transfiriendo…</span>';
-      else if (state.status === 'traded' && state.returnRequestedBy) tag = p.returnAccepted ? '<span class="tag gold">Acepta devolución</span>' : '<span class="tag wait">Pendiente</span>';
-      else if (state.status === 'traded') tag = '<span class="tag ok">Intercambiado</span>';
-      else tag = '<span class="tag gold">Devuelto</span>';
-      const off = p.connected ? '' : '<span class="tag off">Desconectado</span>';
-      const fileTxt = p.file ? `${fileIcon(p.file.name, true)}<span><b>${esc(p.file.name)}</b> · ${fmtSize(p.file.size)}</span>` : 'Sin archivo todavía';
+      if (state.status === 'waiting') tag = p.submitted ? `<span class="tag ok">${t('tagSent')}</span>` : `<span class="tag wait">${t('tagWaiting')}</span>`;
+      else if (state.status === 'trading') tag = p.received ? `<span class="tag ok">${t('tagRecv')}</span>` : `<span class="tag wait">${t('tagTransfer')}</span>`;
+      else if (state.status === 'traded' && state.returnRequestedBy) tag = p.returnAccepted ? `<span class="tag gold">${t('tagAcceptRet')}</span>` : `<span class="tag wait">${t('tagPending')}</span>`;
+      else if (state.status === 'traded') tag = `<span class="tag ok">${t('tagTraded')}</span>`;
+      else tag = `<span class="tag gold">${t('tagReturned')}</span>`;
+      const off = p.connected ? '' : `<span class="tag off">${t('tagOffline')}</span>`;
+      const count = p.file && p.file.count > 1 ? ` · ${t('packedInfo', { n: p.file.count })}` : '';
+      const fileTxt = p.file ? `${fileIcon(p.file.name, true)}<span><b>${esc(p.file.name)}</b> · ${fmtSize(p.file.size)}${count}</span>` : t('noFile');
       const r = received[p.id];
-      const kick = isHost && !isMe && state.status === 'waiting' ? `<button class="kick" data-kick="${esc(p.id)}" title="Expulsar de la sala">Expulsar</button>` : '';
-      const dl = !isMe && r && state.status === 'traded' ? `<a class="dl" download="${esc(r.name)}" href="${r.url}">⬇ Descargar</a>` : '';
+      const showR = !isMe && r && state.status === 'traded';
+      const dl = showR ? `<a class="dl" download="${esc(r.name)}" href="${r.url}">⬇ ${t('dl')}</a>` : '';
+      const kick = isHost && !isMe && state.status === 'waiting' ? `<button class="kick" data-kick="${esc(p.id)}" title="${t('kickTitle')}">${t('kick')}</button>` : '';
       return `<li class="person${isMe ? ' me' : ''}">
         <div class="avatar" style="background:${avatarColor(p.id)}">${esc(p.name.charAt(0))}</div>
-        <div><div class="pname">${esc(p.name)}${isMe ? ' <span class="muted">(tú)</span>' : ''}${p.id === state.hostId ? ' <span class="muted">· anfitrión</span>' : ''}</div>
-        <div class="pfile">${fileTxt}</div></div>
+        <div class="pinfo"><div class="pname">${esc(p.name)}${isMe ? ` <span class="muted">${t('you')}</span>` : ''}${p.id === state.hostId ? ` <span class="muted">· ${t('host')}</span>` : ''}</div>
+        <div class="pfile">${fileTxt}</div>${showR ? hashLine(r.hash) : ''}</div>
         <div class="right">${tag}${off}${dl}${kick}</div>
       </li>`;
     });
     for (let i = all.length; i < state.capacity; i++) {
-      items.push('<li class="person slot-empty"><div class="avatar"></div><div class="muted">Espacio libre…</div><div></div></li>');
+      items.push(`<li class="person slot-empty"><div class="avatar"></div><div class="muted">${t('freeSlot')}</div><div></div></li>`);
     }
     $('people').innerHTML = items.join('');
-    $('chat-online').textContent = `${all.filter((p) => p.connected).length} en la sala`;
+    $('chat-online').textContent = t('online', { n: all.filter((p) => p.connected).length });
+    setTyping(typingIds);
 
     // Devolución
     $('return-panel').classList.toggle('hidden', state.status !== 'traded' && state.status !== 'returned');
@@ -788,14 +1162,11 @@
     $('btn-request-return').classList.toggle('hidden', state.status !== 'traded' || pending || !canAct);
     $('btn-accept-return').classList.toggle('hidden', !pending || my.returnAccepted || !canAct);
     $('btn-decline-return').classList.toggle('hidden', !pending || !canAct);
-    $('btn-decline-return').textContent = pending && state.returnRequestedBy === myId ? 'Cancelar petición' : 'Rechazar';
-    if (state.status === 'returned') {
-      $('return-text').textContent = 'Todos aceptaron. Los archivos de los demás se borraron de tu navegador; tu archivo vuelve a ser solo tuyo.';
-    } else if (pending) {
-      const acc = all.filter((p) => p.returnAccepted).length;
-      $('return-text').textContent = `${req ? req.name : 'Alguien'} pidió una devolución. Aceptaron ${acc}/${all.length}. Cuando todos acepten, cada archivo vuelve a su dueño.`;
-    } else {
-      $('return-text').textContent = '¿Quieres deshacer el intercambio? Pide una devolución; si todos aceptan, cada archivo vuelve a su dueño.';
-    }
+    $('btn-decline-return').textContent = t(pending && state.returnRequestedBy === myId ? 'cancelReq' : 'decline');
+    if (state.status === 'returned') $('return-text').textContent = t('retDone');
+    else if (pending) $('return-text').textContent = t('retPending', { name: req ? req.name : t('someone'), acc: all.filter((p) => p.returnAccepted).length, n: all.length });
+    else $('return-text').textContent = t('retIdle');
   }
+
+  applyLang();
 })();

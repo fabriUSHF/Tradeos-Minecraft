@@ -17,6 +17,17 @@ Funciona entera en **GitHub Pages**, sin servidor propio: los archivos viajan di
 
 Cada sala tiene su propio chat: mensajes con nombre y hora, emojis rápidos, aviso de "escribiendo…", avisos automáticos (quién entra, quién envía, intercambio, devoluciones) y contador de mensajes sin leer en el móvil. Quien entra tarde ve los últimos 50 mensajes. El anfitrión puede expulsar a alguien antes del intercambio. Los mensajes no se guardan: desaparecen al cerrar la sala.
 
+## Extras
+
+- **Invitar**: enlace con el código ya puesto, código QR y botón de compartir del móvil.
+- **Seguridad**: huella SHA-256 de cada archivo recibido, botón para buscarla en VirusTotal (no se sube el archivo) y aviso si llega un ejecutable (.jar, .exe…).
+- **Varios archivos o una carpeta**: se empaquetan solos en un .zip.
+- **Sonidos y avisos del navegador** (se activan/desactivan en la sala).
+- **Sala bloqueada y contraseña opcional** (solo el anfitrión).
+- **Historial local** de tus tradeos (solo en tu navegador, solo nombres).
+- **Reacciones y @menciones** en el chat.
+- **Idiomas**: español, inglés y portugués.
+
 ## Importante
 
 - Nadie debe cerrar la pestaña durante el tradeo. Si el anfitrión cierra la suya antes del intercambio, la sala se cierra.
@@ -36,3 +47,4 @@ y abre http://localhost:8080.
 
 - Letras [Inter](https://rsms.me/inter/) y [Space Grotesk](https://github.com/floriankarsten/space-grotesk), con licencia SIL Open Font License, incluidas en `fonts/`.
 - [PeerJS](https://peerjs.com/) (licencia MIT), incluido en `vendor/`.
+- [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (licencia MIT), incluido en `vendor/`.

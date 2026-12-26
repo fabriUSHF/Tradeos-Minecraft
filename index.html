@@ -23,7 +23,17 @@
           <span>BY EVENTSMC</span>
         </div>
       </div>
-      <span class="header-pill"><i></i>P2P · sin servidores</span>
+      <div class="header-right">
+        <span class="header-pill"><i></i><span data-i18n="pill">P2P · sin servidores</span></span>
+        <label class="lang-select">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
+          <select id="lang" data-i18n-title="lang">
+            <option value="es">ES</option>
+            <option value="en">EN</option>
+            <option value="pt">PT</option>
+          </select>
+        </label>
+      </div>
     </div>
   </header>
 
@@ -37,21 +47,20 @@
           <span class="ring r3"><i></i></span>
           <img class="hero-logo" src="images/logo.png" alt="" />
         </div>
-        <div class="eyebrow"><span class="eyebrow-line"></span>INTERCAMBIO SEGURO DE ARCHIVOS<span class="eyebrow-line"></span></div>
-        <h1>Tradea tus archivos<br /><span>al mismo tiempo.</span></h1>
-        <p class="lead">Intercambia <span class="chip">.zip</span> <span class="chip">.jar</span> <span class="chip">.json</span> o cualquier otro archivo con 2 o más personas.
-          Nadie recibe nada hasta que <b>todos</b> han enviado el suyo.</p>
+        <div class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="eyebrow">INTERCAMBIO SEGURO DE ARCHIVOS</span><span class="eyebrow-line"></span></div>
+        <h1><span class="h1a" data-i18n="h1a">Tradea tus archivos</span><br /><span class="h1b" data-i18n="h1b">al mismo tiempo.</span></h1>
+        <p class="lead" data-i18n-html="lead"></p>
         <div class="hero-actions">
           <a class="btn outline" href="https://fabriushf.github.io/eventsmc-launcher/">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-            Ir a la página principal
+            <span data-i18n="goMain">Ir a la página principal</span>
           </a>
         </div>
       </div>
 
-      <div class="console">
+      <div class="console" id="console">
         <div class="console-name">
-          <label for="name">Tu nombre</label>
+          <label for="name" data-i18n="yourName">Tu nombre</label>
           <div class="input-icon">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
             <input id="name" maxlength="24" placeholder="Steve123" autocomplete="nickname" />
@@ -59,50 +68,66 @@
         </div>
         <div class="console-grid">
           <div class="console-col">
-            <span class="section-kicker">NUEVA SALA</span>
-            <h2>Crear tradeo</h2>
-            <p class="col-help">Genera un código y compártelo con los demás.</p>
-            <label for="capacity">Personas en el tradeo</label>
+            <span class="section-kicker" data-i18n="newRoom">NUEVA SALA</span>
+            <h2 data-i18n="createTitle">Crear tradeo</h2>
+            <p class="col-help" data-i18n="createHelp"></p>
+            <label for="capacity" data-i18n="people">Personas en el tradeo</label>
             <select id="capacity">
-              <option value="2">2 personas</option>
-              <option value="3">3 personas</option>
-              <option value="4">4 personas</option>
-              <option value="5">5 personas</option>
-              <option value="6">6 personas</option>
-              <option value="7">7 personas</option>
-              <option value="8">8 personas</option>
+              <option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
+              <option value="6">6</option><option value="7">7</option><option value="8">8</option>
             </select>
-            <button id="btn-create" class="btn light">Generar código</button>
+            <label for="create-pass" data-i18n="passOpt">Contraseña (opcional)</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+              <input id="create-pass" type="password" maxlength="40" data-i18n-ph="passNone" autocomplete="new-password" />
+            </div>
+            <button id="btn-create" class="btn light" data-i18n="genCode">Generar código</button>
           </div>
-          <div class="console-or"><span>o</span></div>
+          <div class="console-or"><span data-i18n="or">o</span></div>
           <div class="console-col">
-            <span class="section-kicker">TENGO UN CÓDIGO</span>
-            <h2>Unirse a un tradeo</h2>
-            <p class="col-help">Escribe el código de 6 caracteres que te pasaron.</p>
-            <label for="code">Código de la sala</label>
+            <span class="section-kicker" data-i18n="haveCode">TENGO UN CÓDIGO</span>
+            <h2 data-i18n="joinTitle">Unirse a un tradeo</h2>
+            <p class="col-help" data-i18n="joinHelp"></p>
+            <label for="code" data-i18n="roomCode">Código de la sala</label>
             <input id="code" maxlength="6" placeholder="ABC123" autocomplete="off" class="code-input" />
-            <button id="btn-join" class="btn outline">Entrar</button>
+            <label for="join-pass" data-i18n="passIf">Contraseña (si la sala tiene)</label>
+            <div class="input-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+              <input id="join-pass" type="password" maxlength="40" autocomplete="off" />
+            </div>
+            <button id="btn-join" class="btn outline" data-i18n="enter">Entrar</button>
           </div>
         </div>
         <p id="home-error" class="error" role="alert"></p>
       </div>
 
+      <div class="history hidden" id="history">
+        <div class="history-head">
+          <div>
+            <h2 data-i18n="histTitle">Tus tradeos recientes</h2>
+            <span class="muted" data-i18n="histNote"></span>
+          </div>
+          <button id="btn-clear-history" class="btn outline small" data-i18n="histClear">Borrar historial</button>
+        </div>
+        <ul class="history-list" id="history-list"></ul>
+      </div>
+
       <ol class="how">
         <li>
           <span class="how-ico"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5" /><path d="M10.7 12.3L21 2M16 7l3 3M19 4l2 2" /></svg></span>
-          <b>Código</b><small>Uno crea la sala y comparte el código.</small>
+          <b data-i18n="how1t">Código</b><small data-i18n="how1d"></small>
         </li>
         <li>
           <span class="how-ico"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8" /></svg></span>
-          <b>Archivos</b><small>Cada uno suelta su archivo y pulsa Enviar.</small>
+          <b data-i18n="how2t">Archivos</b><small data-i18n="how2d"></small>
         </li>
         <li>
           <span class="how-ico"><svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" /></svg></span>
-          <b>Tradeo</b><small>Cuando todos envían, se intercambian a la vez.</small>
+          <b data-i18n="how3t">Tradeo</b><small data-i18n="how3d"></small>
         </li>
         <li>
           <span class="how-ico"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg></span>
-          <b>Devolución</b><small>Si todos aceptan, cada archivo vuelve a su dueño.</small>
+          <b data-i18n="how4t">Devolución</b><small data-i18n="how4d"></small>
         </li>
       </ol>
     </section>
@@ -113,23 +138,37 @@
       <div class="room-main">
       <div class="panel room-head">
         <div>
-          <span class="section-kicker">CÓDIGO DE LA SALA</span>
+          <span class="section-kicker" data-i18n="roomCodeK">CÓDIGO DE LA SALA</span>
           <div class="code-big" id="room-code">------</div>
+          <div class="room-badges">
+            <span class="tag hidden" id="badge-locked"><svg viewBox="0 0 24 24" width="12" height="12"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg><span data-i18n="locked"></span></span>
+            <span class="tag hidden" id="badge-pass"><svg viewBox="0 0 24 24" width="12" height="12"><circle cx="7.5" cy="15.5" r="4.5" /><path d="M10.7 12.3L21 2M16 7l3 3" /></svg><span data-i18n="withPass"></span></span>
+          </div>
         </div>
         <div class="room-actions">
+          <button id="btn-invite" class="btn light small">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M16 8a3 3 0 1 0 0-.01M6 15a3 3 0 1 0 0-.01M18 21a3 3 0 1 0 0-.01M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" /></svg>
+            <span data-i18n="invite">Invitar</span>
+          </button>
           <button id="btn-copy" class="btn outline small">
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
-            Copiar
+            <span data-i18n="copy">Copiar</span>
           </button>
-          <button id="btn-leave" class="btn danger small">Salir</button>
+          <button id="btn-lock" class="btn outline small hidden">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+            <span id="btn-lock-text"></span>
+          </button>
+          <button id="btn-sound" class="btn outline small icon-only"></button>
+          <button id="btn-notif" class="btn outline small icon-only"></button>
+          <button id="btn-leave" class="btn danger small" data-i18n="leave">Salir</button>
         </div>
       </div>
 
       <ol class="steps" id="steps">
-        <li data-step="1"><span>1</span><em>Jugadores</em></li>
-        <li data-step="2"><span>2</span><em>Archivos</em></li>
-        <li data-step="3"><span>3</span><em>Tradeo</em></li>
-        <li data-step="4"><span>4</span><em>Listo</em></li>
+        <li data-step="1"><span>1</span><em data-i18n="step1">Jugadores</em></li>
+        <li data-step="2"><span>2</span><em data-i18n="step2">Archivos</em></li>
+        <li data-step="3"><span>3</span><em data-i18n="step3">Tradeo</em></li>
+        <li data-step="4"><span>4</span><em data-i18n="step4">Listo</em></li>
       </ol>
 
       <div id="status" class="status"></div>
@@ -140,55 +179,64 @@
           <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg>
         </div>
         <div class="download-info">
-          <h2>¡Tus archivos están listos!</h2>
+          <h2 data-i18n="readyTitle">¡Tus archivos están listos!</h2>
           <p class="muted" id="download-summary"></p>
         </div>
-        <button id="btn-download-all" class="btn light big">Descargar todo</button>
+        <button id="btn-download-all" class="btn light big"></button>
+        <div class="safety" id="safety">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z" /><path d="M12 8v5M12 16h.01" /></svg>
+          <span id="safety-text"></span>
+        </div>
       </div>
 
       <div class="room-grid">
         <div class="panel" id="my-panel">
-          <h2>Tu archivo</h2>
-          <div id="drop" class="drop" tabindex="0" role="button" aria-label="Soltar o elegir archivo">
-            <input type="file" id="file" hidden />
+          <h2 data-i18n="yourFile">Tu archivo</h2>
+          <div id="drop" class="drop" tabindex="0" role="button">
+            <input type="file" id="file" multiple hidden />
+            <input type="file" id="folder" webkitdirectory directory multiple hidden />
             <div id="drop-text"></div>
-            <div class="progress hidden" id="progress"><div id="progress-bar"></div></div>
           </div>
           <div class="my-actions">
-            <button id="btn-send" class="btn light" disabled>Enviar</button>
-            <span class="muted small-note" id="send-note">Una vez enviado no se puede cancelar; solo se revierte con una devolución aceptada por todos.</span>
+            <button id="btn-send" class="btn light" disabled data-i18n="send">Enviar</button>
+            <button id="btn-folder" class="btn outline">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+              <span data-i18n="pickFolder">Elegir carpeta</span>
+            </button>
+            <span class="muted small-note" id="send-note" data-i18n="sendNote"></span>
           </div>
         </div>
 
         <div class="panel">
-          <h2>Participantes <span id="count" class="muted"></span></h2>
+          <h2><span data-i18n="participants">Participantes</span> <span id="count" class="muted"></span></h2>
           <ul id="people" class="people"></ul>
         </div>
       </div>
 
       <div class="panel hidden" id="return-panel">
-        <h2>Devolución</h2>
+        <h2 data-i18n="returnTitle">Devolución</h2>
         <p id="return-text" class="muted"></p>
         <div class="my-actions">
-          <button id="btn-request-return" class="btn outline">Pedir devolución</button>
-          <button id="btn-accept-return" class="btn light hidden">Aceptar devolución</button>
-          <button id="btn-decline-return" class="btn danger hidden">Rechazar</button>
+          <button id="btn-request-return" class="btn outline" data-i18n="reqReturn">Pedir devolución</button>
+          <button id="btn-accept-return" class="btn light hidden" data-i18n="accReturn">Aceptar devolución</button>
+          <button id="btn-decline-return" class="btn danger hidden"></button>
         </div>
       </div>
       </div>
 
-      <aside class="chat" id="chat" aria-label="Chat de la sala">
+      <aside class="chat" id="chat">
         <div class="chat-head">
           <div>
-            <h2>Chat de la sala</h2>
+            <h2 data-i18n="chatTitle">Chat de la sala</h2>
             <span class="chat-online"><i></i><span id="chat-online"></span></span>
           </div>
-          <button class="chat-close" id="chat-close" aria-label="Cerrar chat">
+          <button class="chat-close" id="chat-close" data-i18n-title="closeChat">
             <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
         <ul class="chat-log" id="chat-log" aria-live="polite"></ul>
         <div class="chat-typing" id="chat-typing"></div>
+        <div class="chat-suggest hidden" id="chat-suggest"></div>
         <div class="chat-emojis" id="chat-emojis">
           <button type="button" data-emoji="👍">👍</button>
           <button type="button" data-emoji="😂">😂</button>
@@ -200,31 +248,56 @@
           <button type="button" data-emoji="🙏">🙏</button>
         </div>
         <form class="chat-form" id="chat-form" autocomplete="off">
-          <input id="chat-input" maxlength="500" placeholder="Escribe un mensaje…" aria-label="Mensaje" />
-          <button class="btn light chat-send" aria-label="Enviar mensaje">
+          <input id="chat-input" maxlength="500" data-i18n-ph="chatPh" />
+          <button class="btn light chat-send" data-i18n-title="sendMsg">
             <svg viewBox="0 0 24 24" width="18" height="18"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" /></svg>
           </button>
         </form>
       </aside>
      </div>
 
-      <button class="chat-fab" id="chat-fab" aria-label="Abrir chat">
+      <button class="chat-fab" id="chat-fab" data-i18n-title="openChat">
         <svg viewBox="0 0 24 24" width="22" height="22"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
         <span class="chat-badge hidden" id="chat-badge">0</span>
       </button>
     </section>
   </main>
 
+  <!-- Invitar: enlace + QR -->
+  <div class="modal hidden" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-title">
+    <div class="modal-card">
+      <button class="modal-x" id="share-close" data-i18n-title="close">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <h2 id="share-title" data-i18n="shareTitle">Invitar a la sala</h2>
+      <p class="muted" data-i18n="shareText"></p>
+      <div class="qr" id="share-qr"></div>
+      <div class="share-code" id="share-code"></div>
+      <label for="share-link" data-i18n="shareLink">Enlace de invitación</label>
+      <input id="share-link" readonly />
+      <p class="share-pass hidden" id="share-pass" data-i18n="passReminder"></p>
+      <div class="modal-actions">
+        <button id="btn-copy-link" class="btn light" data-i18n="copyLink">Copiar enlace</button>
+        <button id="btn-native-share" class="btn outline hidden" data-i18n="shareBtn">Compartir…</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Selector de reacciones del chat -->
+  <div class="react-picker hidden" id="react-picker"></div>
+
   <div id="toast" class="toast hidden" role="status"></div>
 
   <footer class="site-footer">
     <div class="container footer-content">
       <div class="footer-brand"><img src="images/logo.png" alt="" /><span><b>Tradeos Minecraft</b> by EventsMC</span></div>
-      <span>Los archivos viajan directo entre navegadores y no se guardan en ningún servidor. No cierres la pestaña durante el tradeo.</span>
+      <span data-i18n="footer"></span>
     </div>
   </footer>
 
+  <script src="i18n.js"></script>
   <script src="vendor/peerjs.min.js"></script>
+  <script src="vendor/qrcode.js"></script>
   <script src="zip.js"></script>
   <script src="app.js"></script>
 </body>
