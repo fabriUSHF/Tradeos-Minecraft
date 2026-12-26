@@ -158,7 +158,7 @@
     try { peer && peer.destroy(); } catch {}
     peer = null; isHost = false; myId = null; myFile = null; myFileCount = 1; myHash = null; packing = false; state = null;
     hostConn = null; hostSender = null; roomPass = ''; guests.clear(); historyId = null;
-    dropReceived(); incoming = {}; sentBytes = 0; sendTotal = 0;
+    dropReceived(); incoming = {}; sentBytes = 0; sendTotal = 0; openTrees.clear(); speed = null;
     chatLog = []; chatSeq = 0; typingMap.clear(); kickedIds.clear(); chatRate.clear();
     resetChatUI();
     closeShare();
@@ -190,6 +190,15 @@
     hostChat({ kind: 'sys', key, vars });
   }
   const P = (id) => state.participants.find((p) => p.id === id);
+  // Tradeo dirigido: a quién llega el archivo de cada uno (null = a todos).
+  function recipientsOf(p) {
+    const others = state.participants.filter((x) => x.id !== p.id).map((x) => x.id);
+    if (!Array.isArray(p.to)) return others;
+    const r = p.to.filter((id) => others.includes(id));
+    return r.length ? r : others;
+  }
+  const isFor = (ownerId, id) => { const o = state.participants.find((x) => x.id === ownerId); return !!o && recipientsOf(o).includes(id); };
+  const sendersTo = (id) => state.participants.filter((p) => p.id !== id && p.file && recipientsOf(p).includes(id));
 
   // ---------- Chat (anfitrión) ----------
   const CHAT_HISTORY = 50;
@@ -278,6 +287,12 @@
         state.locked = !!msg.on;
         hostNotice(state.locked ? 'n_locked' : 'n_unlocked', {}, myId);
         break;
+      case 'to': {
+        if (state.status !== 'waiting' || me.submitted) return;
+        const ids = Array.isArray(msg.to) ? [...new Set(msg.to.map(String))].filter((id) => id !== fromId && P(id)) : [];
+        me.to = ids.length && ids.length < state.participants.length - 1 ? ids : null;
+        break;
+      }
       case 'say': hostSay(fromId, msg.text); return;
       case 'typing': hostTyping(fromId, !!msg.on); return;
       case 'react': hostReact(fromId, Number(msg.k), String(msg.emoji)); return;
@@ -309,7 +324,7 @@
         // Archivo de un invitado durante el tradeo: guardarlo y reenviarlo.
         if (state.status !== 'trading' || msg.owner !== fromId) return;
         onFileMessage(msg);
-        for (const [id, g] of guests) if (id !== fromId) g.sender.push(msg);
+        { const to = recipientsOf(me); for (const [id, g] of guests) if (id !== fromId && to.includes(id)) g.sender.push(msg); }
         return;
       default: return;
     }
@@ -321,10 +336,11 @@
     if (state.status !== 'waiting' || list.length !== state.capacity) return;
     if (!list.every((p) => p.submitted && p.file)) return;
     state.status = 'trading';
-    list.forEach((p) => { p.received = false; });
+    list.forEach((p) => { p.received = sendersTo(p.id).length === 0; });
     hostNotice('n_allSent', {});
     for (const { sender } of guests.values()) sender.push({ t: 'send' });
-    streamMyFile([...guests.values()].map((g) => g.sender));
+    const mine = recipientsOf(P(myId));
+    streamMyFile([...guests].filter(([id]) => mine.includes(id)).map(([, g]) => g.sender));
   }
   function hostCheckDone() {
     if (state.status !== 'trading') return;
@@ -352,7 +368,7 @@
       roomPass = pass;
       state = {
         code, capacity, status: 'waiting', hostId: myId, returnRequestedBy: null, locked: false, hasPass: !!pass,
-        participants: [{ id: myId, name, file: null, submitted: false, returnAccepted: false, connected: true, received: false }],
+        participants: [{ id: myId, name, file: null, submitted: false, returnAccepted: false, connected: true, received: false, to: null }],
       };
       show('room');
       render();
@@ -373,7 +389,7 @@
             joined = true;
             guests.set(id, { conn, sender: new Sender(conn) });
             const n = cleanName(msg.name);
-            state.participants.push({ id, name: n, file: null, submitted: false, returnAccepted: false, connected: true, received: false });
+            state.participants.push({ id, name: n, file: null, submitted: false, returnAccepted: false, connected: true, received: false, to: null });
             guests.get(id).sender.push({ t: 'welcome', you: id });
             guests.get(id).sender.push({ t: 'chatHistory', entries: chatLog.slice(-CHAT_HISTORY) });
             hostNotice('n_joined', { name: n }, id);
@@ -390,6 +406,7 @@
           if (!p) return;
           if (state.status === 'waiting') {
             state.participants = state.participants.filter((x) => x.id !== id);
+            state.participants.forEach((x) => { if (Array.isArray(x.to)) { x.to = x.to.filter((y) => y !== id); if (!x.to.length) x.to = null; } });
             hostNotice(kickedIds.delete(id) ? 'n_kicked' : 'n_left', { name: p.name });
           } else {
             p.connected = false;
@@ -492,7 +509,7 @@
   }
 
   function onFileMessage(msg) {
-    if (msg.owner === myId) return;
+    if (msg.owner === myId || !state || !isFor(msg.owner, myId)) return;
     if (msg.t === 'fs') {
       incoming[msg.owner] = { name: cleanFile(msg.name), size: Number(msg.size) || 0, got: 0, chunks: [] };
     } else if (msg.t === 'fc') {
@@ -509,7 +526,8 @@
       received[owner] = { name: f.name, size: blob.size, url: URL.createObjectURL(blob), blob, hash: null };
       delete incoming[owner];
       sha256(blob).then((h) => { if (received[owner]) { received[owner].hash = h; render(); } }).catch(() => {});
-      const expected = state.participants.length - 1;
+      inspectArchive(blob, f.name).then((info) => { if (received[owner]) { received[owner].info = info; render(); } }).catch(() => {});
+      const expected = sendersTo(myId).length;
       if (Object.keys(received).length >= expected) {
         if (isHost) hostHandle(myId, { t: 'got' });
         else hostSender.push({ t: 'got' });
@@ -540,7 +558,7 @@
       id: historyId, code: state.code, ts: Date.now(), status,
       people: others.map((p) => p.name),
       sent: me().file ? me().file.name : '',
-      got: others.filter((p) => p.file).map((p) => p.file.name),
+      got: others.filter((p) => p.file && recipientsOf(p).includes(myId)).map((p) => p.file.name),
     };
     const i = list.findIndex((x) => x.id === historyId);
     if (i >= 0) { item.ts = list[i].ts; list[i] = item; } else list.unshift(item);
@@ -771,6 +789,49 @@
       `<span class="hash-btns"><button class="mini" data-copy-hash="${hash}">${t('copyHash')}</button>` +
       `<a class="mini vt" href="https://www.virustotal.com/gui/file/${hash}" target="_blank" rel="noopener noreferrer">${t('vt')} ↗</a></span></div>`;
   }
+  // Ficha del mod y contenido del .zip / .jar recibido (analizado en tu navegador)
+  const openTrees = new Set();
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (d.matches && d.matches('details[data-tree]')) { if (d.open) openTrees.add(d.dataset.tree); else openTrees.delete(d.dataset.tree); }
+  }, true);
+  function inspectHtml(owner, r) {
+    if (!/\.(zip|jar|mrpack)$/i.test(r.name)) return '';
+    const info = r.info;
+    if (info === undefined) return `<div class="inspect muted">${t('inspecting')}</div>`;
+    if (!info || info.error) return `<div class="inspect muted">${t('zipFail2')}</div>`;
+    let html = '';
+    const m = info.mod;
+    if (m && m.kind === 'runnable') {
+      html += `<div class="mod-warn">${t('runnable')}</div>`;
+    } else if (m) {
+      const rows = [[t('mLoader'), m.loader], [t('mVersion'), m.version], [t('mMc'), m.mc], [t('mMods'), m.mods]].filter(([, v]) => v);
+      html += `<div class="mod-card"><div class="mod-head"><span class="mod-kind">${t(m.kind === 'plugin' ? 'kPlugin' : m.kind === 'pack' ? 'kPack' : 'kMod')}</span><b>${esc(m.name || r.name)}</b></div>` +
+        (rows.length ? `<div class="mod-rows">${rows.map(([k, v]) => `<span><em>${k}</em>${esc(v)}</span>`).join('')}</div>` : '') + '</div>';
+    } else if (/\.jar$/i.test(r.name)) {
+      html += `<div class="inspect muted">${t('noModInfo')}</div>`;
+    }
+    if (!/\.jar$/i.test(r.name) && info.files) {
+      const shown = info.entries.slice(0, 150);
+      html += `<details class="zip-tree" data-tree="${esc(owner)}"${openTrees.has(owner) ? ' open' : ''}><summary>${t('zipSee', { files: info.files })}${info.dirs ? t('zipDirs', { dirs: info.dirs }) : ''}</summary><ul>` +
+        shown.map((e) => `<li${e.exec ? ' class="exec"' : ''}><span>${esc(e.name)}</span><small>${fmtSize(e.size)}</small></li>`).join('') +
+        (info.files > shown.length ? `<li class="more">${t('zipMore', { n: info.files - shown.length })}</li>` : '') + '</ul></details>';
+    }
+    if (info.execs && info.execs.length) html += `<div class="mod-warn">${t('zipExec', { list: esc(info.execs.slice(0, 5).join(', ')) })}</div>`;
+    return html;
+  }
+
+  // Tradeo dirigido: elegir quién recibe tu archivo
+  $('send-to-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-to]');
+    if (!b || !state || !canEditFile()) return;
+    const others = state.participants.filter((p) => p.id !== myId).map((p) => p.id);
+    const sel = new Set(recipientsOf(me()));
+    if (sel.has(b.dataset.to)) sel.delete(b.dataset.to); else sel.add(b.dataset.to);
+    if (!sel.size) return toast(t('errNoRecipient'));
+    action({ t: 'to', to: sel.size === others.length ? null : [...sel] });
+  });
+
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-copy-hash]');
     if (b) copyText(b.dataset.copyHash, t('hashCopied'));
@@ -1024,25 +1085,39 @@
   }
   function tradeProgress() {
     let got = 0, total = 0;
-    for (const p of state.participants) {
-      if (p.id === myId || !p.file) continue;
+    for (const p of sendersTo(myId)) {
       total += p.file.size;
       if (received[p.id]) got += p.file.size;
       else if (incoming[p.id]) got += incoming[p.id].got;
     }
-    total += sendTotal; got += sentBytes;
-    return total ? got / total : 1;
+    return { got: got + sentBytes, total: total + sendTotal };
+  }
+  // Velocidad media suavizada y tiempo restante
+  let speed = null;
+  function fmtEta(sec) {
+    sec = Math.max(1, Math.round(sec));
+    return sec < 60 ? t('etaS', { s: sec }) : t('etaM', { m: Math.floor(sec / 60), s: sec % 60 });
   }
   function renderProgress() {
     if (!state) return;
     const on = state.status === 'trading';
     $('trade-progress').classList.toggle('hidden', !on);
-    if (on) {
-      const pct = Math.round(tradeProgress() * 100);
-      $('trade-progress-bar').style.width = pct + '%';
-      $('status').textContent = t('stTrading', { pct });
+    if (!on) { speed = null; return; }
+    const { got, total } = tradeProgress();
+    const pct = total ? Math.min(100, Math.round(got / total * 100)) : 100;
+    $('trade-progress-bar').style.width = pct + '%';
+    const now = performance.now();
+    if (!speed) speed = { t: now, bytes: got, rate: 0 };
+    else if (now - speed.t >= 400) {
+      const inst = (got - speed.bytes) / ((now - speed.t) / 1000);
+      speed.rate = speed.rate ? speed.rate * 0.7 + inst * 0.3 : inst;
+      speed.t = now; speed.bytes = got;
     }
+    $('status').textContent = speed.rate > 0 && pct < 100
+      ? t('stTradingEta', { pct, speed: fmtSize(Math.round(speed.rate)), eta: fmtEta((total - got) / speed.rate) })
+      : t('stTrading', { pct });
   }
+  setInterval(() => { if (state && state.status === 'trading') renderProgress(); }, 1000);
 
   let savedTraded = false;
   function render() {
@@ -1080,6 +1155,7 @@
     } else if (state.status === 'traded') {
       st.classList.add('ok');
       st.textContent = t('stTraded');
+      if (!sendersTo(myId).length) st.textContent += ' ' + t('notForYou');
     } else {
       st.classList.add('info');
       st.textContent = t('stReturned');
@@ -1102,10 +1178,11 @@
         const r = received[p.id];
         const ex = EXEC_EXT.includes(extOf(r.name));
         return `<li class="recv${ex ? ' exec' : ''}">${fileIcon(r.name)}<div class="recv-info"><div class="recv-name">${esc(r.name)}</div>` +
-          `<div class="muted">${t('recvFrom', { name: esc(p.name) })} · ${fmtSize(r.size)}</div>${hashLine(r.hash)}</div>` +
+          `<div class="muted">${t('recvFrom', { name: esc(p.name) })} · ${fmtSize(r.size)}</div>${hashLine(r.hash)}${inspectHtml(p.id, r)}</div>` +
           `<a class="dl" download="${esc(r.name)}" href="${r.url}"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg>${t('dl')}</a></li>`;
       }).join('');
       const execs = got.map((p) => received[p.id].name).filter((n) => EXEC_EXT.includes(extOf(n)));
+      got.forEach((p) => { const r = received[p.id]; ((r.info && r.info.execs) || []).forEach((n) => execs.push(`${r.name} › ${n}`)); });
       $('safety').classList.toggle('danger', execs.length > 0);
       $('safety-text').textContent = execs.length ? t('warnExec', { list: execs.join(', ') }) : t('warnGeneral');
     }
@@ -1130,6 +1207,14 @@
     $('btn-folder').classList.toggle('hidden', locked);
     $('btn-folder').disabled = packing;
     $('send-note').classList.toggle('hidden', state.status !== 'waiting');
+    const others = all.filter((p) => p.id !== myId);
+    const showTo = state.capacity > 2 && others.length > 1 && !locked;
+    $('send-to').classList.toggle('hidden', !showTo);
+    if (showTo) {
+      const sel = recipientsOf(my);
+      $('send-to-chips').innerHTML = others.map((p) => `<button type="button" class="to-chip${sel.includes(p.id) ? ' on' : ''}" data-to="${esc(p.id)}" aria-pressed="${sel.includes(p.id)}">` +
+        `<span class="to-check" aria-hidden="true"></span>${esc(p.name)}</button>`).join('');
+    }
 
     // Participantes
     const items = all.map((p) => {
@@ -1142,7 +1227,8 @@
       else tag = `<span class="tag gold">${t('tagReturned')}</span>`;
       const off = p.connected ? '' : `<span class="tag off">${t('tagOffline')}</span>`;
       const count = p.file && p.file.count > 1 ? ` · ${t('packedInfo', { n: p.file.count })}` : '';
-      const fileTxt = p.file ? `${fileIcon(p.file.name, true)}<span><b>${esc(p.file.name)}</b> · ${fmtSize(p.file.size)}${count}</span>` : t('noFile');
+      const toTxt = state.capacity > 2 && all.length > 2 ? ` · <span class="to-txt">${t('toArrow', { names: Array.isArray(p.to) ? recipientsOf(p).map((id) => esc((P(id) || {}).name || '?')).join(', ') : t('toEveryone') })}</span>` : '';
+      const fileTxt = p.file ? `${fileIcon(p.file.name, true)}<span><b>${esc(p.file.name)}</b> · ${fmtSize(p.file.size)}${count}${toTxt}</span>` : t('noFile');
       const kick = isHost && !isMe && state.status === 'waiting' ? `<button class="kick" data-kick="${esc(p.id)}" title="${t('kickTitle')}">${t('kick')}</button>` : '';
       return `<li class="person${isMe ? ' me' : ''}">
         <div class="avatar" style="background:${avatarColor(p.id)}">${esc(p.name.charAt(0))}</div>

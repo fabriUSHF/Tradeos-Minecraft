@@ -207,6 +207,10 @@
             <input type="file" id="folder" webkitdirectory directory multiple hidden />
             <div id="drop-text"></div>
           </div>
+          <div class="send-to hidden" id="send-to">
+            <div class="send-to-head"><span data-i18n="toLabel">Enviar a</span><small class="muted" data-i18n="toHint"></small></div>
+            <div class="send-to-chips" id="send-to-chips"></div>
+          </div>
           <div class="my-actions">
             <button id="btn-send" class="btn light" disabled data-i18n="send">Enviar</button>
             <button id="btn-folder" class="btn outline">
@@ -315,6 +319,7 @@
   <script src="vendor/peerjs.min.js"></script>
   <script src="vendor/qrcode.js"></script>
   <script src="zip.js"></script>
+  <script src="inspect.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

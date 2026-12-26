@@ -27,6 +27,10 @@ Cada sala tiene su propio chat: mensajes con nombre y hora, emojis rápidos, avi
 - **Historial local** de tus tradeos (solo en tu navegador, solo nombres).
 - **Reacciones y @menciones** en el chat.
 - **Idiomas**: español, inglés y portugués.
+- **Ficha del mod**: al recibir un `.jar` se muestra el nombre real del mod, versión, cargador (Fabric, Quilt, Forge, NeoForge, plugins de Bukkit/Paper) y versión de Minecraft. Avisa si el `.jar` es un programa ejecutable en vez de un mod.
+- **Contenido de los .zip**: lista de archivos y carpetas de un `.zip` o `.mrpack` recibido, marcando ejecutables escondidos. Todo se analiza en tu navegador.
+- **Tradeo dirigido** (3 o más personas): cada uno elige a quién le llega su archivo.
+- **Velocidad y tiempo restante** durante la transferencia.
 
 ## Importante
 
